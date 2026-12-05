@@ -1,5 +1,5 @@
 """
-Plauncher core — vanilla/Forge/Fabric/NeoForge/Quilt installer + prebuilt builds.
+Pownlauncher core — vanilla/Forge/Fabric/NeoForge/Quilt installer + prebuilt builds.
 Fully offline (no Microsoft auth).
 
 Этап 2 рефакторинга: шина событий (Event Bus). Ядро полностью развязано от UI.
@@ -8,6 +8,7 @@ mymain.py не трогается — внизу shim-слой с адаптер
 
 import atexit
 import ctypes
+import hashlib
 import json
 import logging
 import os
@@ -18,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 import uuid
 import zipfile
@@ -126,7 +128,7 @@ class ConfigManager:
         return self._log_path_cached
 
     def _compute_log_path(self) -> str:
-        p = os.path.join(self.base_dir, "plauncher.log")
+        p = os.path.join(self.base_dir, "pownlauncher.log")
         try:
             with open(p + ".tmp", "w") as f:
                 f.write("test")
@@ -136,11 +138,11 @@ class ConfigManager:
             pass
         if platform.system() == "Windows":
             appdata = os.environ.get("LOCALAPPDATA", os.path.expanduser("~"))
-            d = os.path.join(appdata, "Plauncher")
+            d = os.path.join(appdata, "Pownlauncher")
         else:
-            d = os.path.expanduser("~/.local/share/plauncher")
+            d = os.path.expanduser("~/.local/share/pownlauncher")
         os.makedirs(d, exist_ok=True)
-        return os.path.join(d, "plauncher.log")
+        return os.path.join(d, "pownlauncher.log")
 
     def load_settings(self) -> dict:
         if self.fs is not None:
@@ -174,7 +176,7 @@ class LoggerManager:
         self.config = config
         self.event_bus: EventBus | None = None
         self._local = threading.local()
-        self._logger = logging.getLogger("plauncher")
+        self._logger = logging.getLogger("pownlauncher")
         self._logger.setLevel(logging.DEBUG)
         self._file_handler = RotatingFileHandler(
             config.log_path(), maxBytes=5 * 1024 * 1024,
@@ -194,7 +196,7 @@ class LoggerManager:
         self._logger.addHandler(self._console_handler)
         self._file_handler.flush()
         atexit.register(self._file_handler.flush)
-        self.info(f"Plauncher started. Log path: {config.log_path()}")
+        self.info(f"Pownlauncher started. Log path: {config.log_path()}")
 
     def set_event_bus(self, event_bus: EventBus) -> None:
         self.event_bus = event_bus
@@ -402,11 +404,11 @@ class DownloadManager:
         self._versions_lock = threading.Lock()
 
     def download(self, url: str, dest: str, task_id: str | None = None,
-                 max_retries: int = 3, progress_range: tuple | None = None,
+                 max_retries: int = 3,
                  status_text: str = "Downloading...") -> None:
         self.logger.info(f"Downloading {url} -> {dest}")
         req = urllib.request.Request(
-            url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Plauncher"}
+            url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Pownlauncher"}
         )
         for attempt in range(1, max_retries + 1):
             try:
@@ -416,19 +418,11 @@ class DownloadManager:
                     total = int(resp.headers.get("Content-Length", 0))
 
                     def _emit(cur):
-                        if progress_range and total > 0:
-                            lo, hi = progress_range
-                            self.event_bus.emit(
-                                "download_progress", task_id=task_id,
-                                current=lo + (hi - lo) * cur / total, total=100,
-                                status_text=status_text
-                            )
-                        else:
-                            self.event_bus.emit(
-                                "download_progress", task_id=task_id,
-                                current=cur, total=total,
-                                status_text=status_text
-                            )
+                        self.event_bus.emit(
+                            "download_progress", task_id=task_id,
+                            current=cur, total=total,
+                            status_text=status_text
+                        )
                     if task_id:
                         _emit(0)
                     with open(dest, "wb") as f:
@@ -504,7 +498,7 @@ class DownloadManager:
             self.logger.info(f"Fetching manifest from {self.config.manifest_url}")
             req = urllib.request.Request(
                 self.config.manifest_url,
-                headers={"User-Agent": "Mozilla/5.0 Plauncher"}
+                headers={"User-Agent": "Mozilla/5.0 Pownlauncher"}
             )
             with urllib.request.urlopen(req, timeout=15) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
@@ -532,27 +526,14 @@ class DownloadManager:
     def cached_manifest(self) -> dict:
         """Манифест без блокирующего запроса в сеть (для UI-потока).
 
-        Отдаёт память/диск; если данные устарели — обновляет в фоне."""
-        data = self._manifest_mem
-        if data is None:
-            data = self.fs.json_read(self.config.manifest_cache_path) or {}
-        stale = (self._manifest_mem is None or
-                 time.time() - self._manifest_mem_time >= self.config.manifest_cache_ttl)
-        if stale and not getattr(self, "_bg_refreshing", False):
-            self._bg_refreshing = True
-
-            def _bg():
-                try:
-                    self.fetch_manifest(force=True)
-                except Exception as e:
-                    self.logger.debug(f"bg manifest refresh failed: {e}")
-                finally:
-                    self._bg_refreshing = False
-            threading.Thread(target=_bg, daemon=True).start()
-        return data
+        Чистое чтение: память, иначе диск. Никакой сети/фоновых обновлений —
+        сетевое обновление делается явно через `fetch_manifest`."""
+        if self._manifest_mem is not None:
+            return self._manifest_mem
+        return self.fs.json_read(self.config.manifest_cache_path) or {}
 
     def manifest_info(self) -> dict:
-        builds = self.fetch_manifest()
+        builds = self.cached_manifest()
         cache_path = self.config.manifest_cache_path
         cached = os.path.isfile(cache_path)
         age = None
@@ -860,67 +841,35 @@ class InstallationManager:
         return os.path.isdir(vd) and len(os.listdir(vd)) > 0
 
     def _mll_callback_adapter(self, task_id: str | None, plan: list | None = None):
-        """Адаптер: callback minecraft-launcher-lib -> EventBus.
+        """Тонкий адаптер: callback minecraft-launcher-lib -> EventBus.
 
-        plan — список этапов (ключ, название, вес). Общий процент считается
-        по всем этапам сразу и не откатывается назад, в статусе пишется
-        "Этап X/N: название".
+        Одна честная полоса по текущему этапу + слово этапа. Никаких весов,
+        запоминания «пола» или подстрок «Этап X/N». `plan` — список
+        (ключ, название[, вес]); вес игнорируется. Немонотонность
+        внутри этапа сглаживается на стороне UI.
         """
         if task_id is None:
             return {"setStatus": lambda t: None,
                     "setProgress": lambda v: None,
                     "setMax": lambda v: None,
                     "beginStage": lambda key, lock=False: None}
-        if plan is None:
-            plan = [("java", "Java", 5),
-                    ("libs", "Библиотеки Minecraft", 35),
-                    ("assets", "Ресурсы игры", 45),
-                    ("runtime", "Среда Java для игры", 15)]
-        keys = [p[0] for p in plan]
-        weights = [p[2] for p in plan]
-        wsum = float(sum(weights))
-        n = len(plan)
-        phase_by_status = {
-            "Download Libraries": "libs",
-            "Download Assets": "assets",
-            "Install java runtime": "runtime",
-        }
-        st = {"idx": -1, "cur": 0, "max": 0, "overall": 0.0, "locked": False}
+        keys = [p[0] for p in plan] if plan else []
+        names = {p[0]: p[1] for p in plan} if plan else {}
+        st = {"cur": 0, "max": 0, "stage": "Подготовка..."}
 
         def emit():
-            idx = st["idx"]
-            if idx < 0:
-                frac, text = 0.0, "Подготовка..."
-            else:
-                frac = min(st["cur"] / st["max"], 1.0) if st["max"] > 0 else 0.0
-                text = f"Этап {idx + 1}/{n}: {plan[idx][1]}"
-                if st["max"] > 0:
-                    text += f" ({int(st['cur'])}/{int(st['max'])})"
-            done = sum(weights[:max(idx, 0)])
-            cur_w = weights[idx] * frac if idx >= 0 else 0.0
-            overall = max(st["overall"], (done + cur_w) / wsum * 100.0)
-            st["overall"] = overall
             self.event_bus.emit(
                 "download_progress", task_id=task_id,
-                current=overall, total=100, status_text=text
+                current=st["cur"], total=st["max"], status_text=st["stage"]
             )
 
         def begin_stage(key, lock=False):
-            if key not in keys:
-                return
-            idx = keys.index(key)
-            if idx > st["idx"]:
-                st["idx"], st["cur"], st["max"] = idx, 0, 0
-            if lock:
-                st["locked"] = True
+            if key in keys:
+                st["stage"] = names.get(key, key)
+            st["cur"], st["max"] = 0, 0
             emit()
 
         def set_status(text):
-            if not st["locked"]:
-                key = phase_by_status.get(text)
-                if key:
-                    begin_stage(key)
-                    return
             emit()
 
         def set_progress(value):
@@ -1001,7 +950,7 @@ class InstallationManager:
                         ("loader", f"Установка {loader.capitalize()}", 25)]
             mll_cb = self._mll_callback_adapter(task_id, plan)
             mll_cb["beginStage"]("java")
-            self.java.get_java(self.java.java_for_mc(mc))
+            java_exe = self.java.get_java(self.java.java_for_mc(mc))
             self._retry(lambda: mll.install.install_minecraft_version(
                 version=mc, minecraft_directory=d, callback=mll_cb
             ))
@@ -1027,7 +976,7 @@ class InstallationManager:
                     raise RuntimeError(f"No Forge for {mc}")
                 mll_cb["beginStage"]("loader", lock=True)
                 self.logger.info(f"Installing Forge {fv}")
-                self._retry(lambda: mll.forge.install_forge_version(fv, d, callback=mll_cb))
+                self._retry(lambda: mll.forge.install_forge_version(fv, d, callback=mll_cb, java=java_exe))
                 cands = [n for n in os.listdir(vd) if n != mc and mc in n]
                 result = cands[0] if cands else fv
                 if task_id:
@@ -1058,7 +1007,7 @@ class InstallationManager:
                 mll_cb["beginStage"]("loader", lock=True)
                 self.logger.info(f"Installing NeoForge for {mc}")
                 nf_loader = self._get_neoforge_loader()
-                installed_vid = self._retry(lambda: nf_loader.install(mc, d, callback=mll_cb))
+                installed_vid = self._retry(lambda: nf_loader.install(mc, d, callback=mll_cb, java=java_exe))
                 self.logger.info(f"NeoForge installed: {installed_vid}")
                 if task_id:
                     self.event_bus.emit(
@@ -1074,7 +1023,7 @@ class InstallationManager:
                     )
                 mll_cb["beginStage"]("loader", lock=True)
                 self.logger.info(f"Installing Quilt for {mc}")
-                self._retry(lambda: mll.quilt.install_quilt(mc, d, callback=mll_cb))
+                self._retry(lambda: mll.quilt.install_quilt(mc, d, callback=mll_cb, java=java_exe))
                 cands = [n for n in os.listdir(vd) if n.startswith("quilt-loader") and mc in n]
                 result = cands[0] if cands else next((n for n in os.listdir(vd) if n != mc), f"quilt-loader-{mc}")
                 if task_id:
@@ -1138,15 +1087,14 @@ class InstallationManager:
             if task_id:
                 self.event_bus.emit(
                     "download_progress", task_id=task_id,
-                    current=0, total=100, status_text="Этап 1/2: Скачивание сборки"
+                    current=0, total=100, status_text="Скачивание"
                 )
             zp = os.path.join(d, "_dl.zip")
-            self.dl.download(url, zp, task_id=task_id, progress_range=(0, 50),
-                             status_text="Этап 1/2: Скачивание сборки")
+            self.dl.download(url, zp, task_id=task_id, status_text="Скачивание")
             if task_id:
                 self.event_bus.emit(
                     "download_progress", task_id=task_id,
-                    current=50, total=100, status_text="Этап 2/2: Распаковка"
+                    current=0, total=100, status_text="Распаковка"
                 )
             self.fs.extract_flat(zp, d, flag)
             self.fs.write_meta(
@@ -1199,7 +1147,7 @@ class InstallationManager:
             if task_id:
                 self.event_bus.emit(
                     "download_progress", task_id=task_id,
-                    current=0, total=0, status_text="Этап 1/5: Резервная копия"
+                    current=0, total=0, status_text="Резервная копия"
                 )
             for item in self.config.preserve_on_update:
                 src = os.path.join(d, item)
@@ -1213,7 +1161,7 @@ class InstallationManager:
             if task_id:
                 self.event_bus.emit(
                     "download_progress", task_id=task_id,
-                    current=10, total=100, status_text="Этап 2/5: Удаление старой версии"
+                    current=0, total=100, status_text="Обновление"
                 )
             for e in os.listdir(d):
                 if e == os.path.basename(flag):
@@ -1226,21 +1174,20 @@ class InstallationManager:
             if task_id:
                 self.event_bus.emit(
                     "download_progress", task_id=task_id,
-                    current=20, total=100, status_text="Этап 3/5: Скачивание обновления"
+                    current=0, total=100, status_text="Скачивание"
                 )
             zp = os.path.join(d, "_dl.zip")
-            self.dl.download(url, zp, task_id=task_id, progress_range=(20, 70),
-                             status_text="Этап 3/5: Скачивание обновления")
+            self.dl.download(url, zp, task_id=task_id, status_text="Скачивание")
             if task_id:
                 self.event_bus.emit(
                     "download_progress", task_id=task_id,
-                    current=70, total=100, status_text="Этап 4/5: Распаковка"
+                    current=0, total=100, status_text="Распаковка"
                 )
             self.fs.extract_flat(zp, d, flag)
             if task_id:
                 self.event_bus.emit(
                     "download_progress", task_id=task_id,
-                    current=80, total=100, status_text="Этап 5/5: Восстановление данных"
+                    current=0, total=100, status_text="Восстановление данных"
                 )
             for item in self.config.preserve_on_update:
                 src = os.path.join(bak, item)
@@ -1294,6 +1241,440 @@ class InstallationManager:
 
 
 # ============================================================
+#  ModManager — загрузка модов со сторонних сайтов (Modrinth)
+# ============================================================
+
+# Лоадеры, под которые качаются моды (совпадают с именами Modrinth)
+MOD_LOADERS = ("fabric", "forge", "neoforge", "quilt")
+
+MODRINTH_API = "https://api.modrinth.com/v2"
+# Modrinth требует уникальный, идентифицирующий User-Agent
+MODRINTH_UA = f"Pownlauncher/{APP_VERSION} (+https://github.com/qweqwe24011-debug/Pownlauncher)"
+
+_MOD_FNAME_BAD = re.compile(r"[^A-Za-z0-9._+-]")
+
+
+class ModManager:
+    """Поиск и загрузка отдельных модов (`.jar`) в `custom/<инстанс>/mods/`.
+
+    Источники: Modrinth (без ключа) + прямая HTTPS-ссылка на `.jar`.
+    Ничего не выполняет; только скачивает файл. Прогресс — через EventBus
+    (`download_progress`/`task_finished`, одна полоса + слово этапа).
+    """
+
+    def __init__(self, logger, config, fs, dl, event_bus):
+        self.logger = logger
+        self.config = config
+        self.fs = fs
+        self.dl = dl
+        self.event_bus = event_bus
+
+    # ---------- пути / инстанс ----------
+
+    def _instance_dir(self, name: str) -> str:
+        return self.config.custom_dir(name)
+
+    def mods_dir(self, name: str) -> str:
+        return os.path.join(self._instance_dir(name), "mods")
+
+    def _meta_path(self, name: str) -> str:
+        return os.path.join(self.mods_dir(name), ".mods_meta.json")
+
+    def _instance_meta(self, name: str) -> dict:
+        return self.fs.json_read(os.path.join(self._instance_dir(name), ".build_meta.json")) or {}
+
+    def instance_loader(self, name: str) -> str:
+        """Лоадер инстанса: `.build_meta.json` → суффикс папки → vanilla."""
+        loader = (self._instance_meta(name).get("loader") or "").lower()
+        if loader in MOD_LOADERS:
+            return loader
+        if loader == "build":
+            # сборки обычно модовые; оставляем как есть, не угадываем
+            return loader
+        if "-" in name:
+            tail = name.rsplit("-", 1)[1].lower()
+            if tail in MOD_LOADERS:
+                return tail
+        return "vanilla"
+
+    def instance_mc(self, name: str) -> str:
+        meta = self._instance_meta(name)
+        if meta.get("mc_version"):
+            return meta["mc_version"]
+        if "-" in name:
+            head = name.rsplit("-", 1)[0]
+            if re.match(r"^\d", head):
+                return head
+        return name
+
+    def _require_mod_loader(self, loader: str) -> str:
+        loader = (loader or "").lower()
+        if loader not in MOD_LOADERS:
+            raise RuntimeError(
+                f"Моды качаются только для модлоадеров {', '.join(MOD_LOADERS)}; "
+                f"этот экземпляр: {loader or 'vanilla'}. Поставьте Forge/Fabric/NeoForge/Quilt."
+            )
+        return loader
+
+    # ---------- Modrinth API ----------
+
+    def _fetch_json(self, url: str):
+        if not url.lower().startswith("https://"):
+            raise RuntimeError(f"Только HTTPS: {url}")
+        req = urllib.request.Request(url, headers={"User-Agent": MODRINTH_UA, "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def search_modrinth(self, query: str, loader: str | None = None, mc: str | None = None,
+                        limit: int = 20, offset: int = 0, project_type: str = "mod",
+                        index: str = "relevance") -> list[dict]:
+        """`GET /v2/search`. Фасеты: `project_type`, `categories`(лоадер), `versions`(mc)."""
+        facets = [[f"project_type:{project_type}"]]
+        if loader and loader != "vanilla":
+            facets.append([f"categories:{loader}"])
+        if mc:
+            facets.append([f"versions:{mc}"])
+        params = {"query": query or "", "limit": int(limit), "offset": int(offset),
+                  "index": index, "facets": json.dumps(facets)}
+        url = MODRINTH_API + "/search?" + urllib.parse.urlencode(params)
+        data = self._fetch_json(url)
+        hits = data.get("hits", []) if isinstance(data, dict) else []
+        return [{
+            "project_id": h.get("project_id"),
+            "slug": h.get("slug"),
+            "title": h.get("title"),
+            "description": h.get("description", ""),
+            "categories": h.get("categories", []),
+            "downloads": h.get("downloads", 0),
+            "icon_url": h.get("icon_url"),
+            "project_type": h.get("project_type"),
+            "versions": h.get("versions", []),
+            "latest_version": h.get("latest_version"),
+        } for h in hits]
+
+    def modrinth_versions(self, project: str, loader: str | None = None, mc: str | None = None) -> list[dict]:
+        """`GET /v2/project/{id|slug}/version` с фильтрами `loaders`/`game_versions`."""
+        params = {"include_changelog": "false"}
+        if loader and loader != "vanilla":
+            params["loaders"] = json.dumps([loader])
+        if mc:
+            params["game_versions"] = json.dumps([mc])
+        pid = urllib.parse.quote(project, safe="")
+        url = MODRINTH_API + f"/project/{pid}/version?" + urllib.parse.urlencode(params)
+        data = self._fetch_json(url)
+        return data if isinstance(data, list) else []
+
+    def modrinth_project(self, project: str) -> dict:
+        """Полная карточка проекта: `GET /v2/project/{id|slug}` (`title`,`description`,`body`,`icon_url`,`gallery`,...)."""
+        pid = urllib.parse.quote(project, safe="")
+        data = self._fetch_json(MODRINTH_API + f"/project/{pid}")
+        return data if isinstance(data, dict) else {}
+
+    # ---------- выбор файла ----------
+
+    @staticmethod
+    def _pick_jar(version: dict) -> dict | None:
+        """Основной `.jar` (`primary`), без sources/javadoc; иначе первый `.jar`."""
+        files = version.get("files", []) or []
+        jars = [f for f in files
+                if str(f.get("filename", "")).lower().endswith(".jar")
+                and (f.get("file_type") in (None, "", "unknown"))]
+        for f in jars:
+            if f.get("primary"):
+                return f
+        return jars[0] if jars else None
+
+    @staticmethod
+    def _safe_mod_filename(name: str) -> str:
+        name = os.path.basename((name or "").strip()).replace("\\", "/").split("/")[-1]
+        name = _MOD_FNAME_BAD.sub("_", name)
+        if not name or name in (".", "..") or name.startswith("."):
+            raise RuntimeError(f"Недопустимое имя файла мода: {name!r}")
+        if ".." in name:
+            raise RuntimeError(f"Недопустимое имя файла мода: {name!r}")
+        if not name.lower().endswith(".jar"):
+            name += ".jar"
+        return name
+
+    # ---------- скачивание ----------
+
+    def _verify_hashes(self, path: str, sha512: str | None, sha1: str | None) -> None:
+        want512 = (sha512 or "").lower().strip()
+        want1 = (sha1 or "").lower().strip()
+        if not want512 and not want1:
+            return
+        h512 = hashlib.sha512(); h1 = hashlib.sha1()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h512.update(chunk); h1.update(chunk)
+        if want512 and h512.hexdigest().lower() != want512:
+            raise RuntimeError("sha512 мода не совпал — файл удалён")
+        if want1 and h1.hexdigest().lower() != want1:
+            raise RuntimeError("sha1 мода не совпал — файл удалён")
+
+    def _load_meta(self, name: str) -> dict:
+        return self.fs.json_read(self._meta_path(name)) or {}
+
+    def _save_meta(self, name: str, data: dict) -> None:
+        self.fs.json_write(self._meta_path(name), data)
+
+    def download_mod_jar(self, instance: str, url: str, filename: str | None = None,
+                         sha512: str | None = None, sha1: str | None = None,
+                         task_id: str | None = None, source_meta: dict | None = None) -> dict:
+        """Скачать `.jar` в `mods/`. Атомарно (tmp→rename), сверка хеша, EventBus."""
+        if not str(url).lower().startswith("https://"):
+            raise RuntimeError(f"Только HTTPS-ссылки на моды: {url}")
+        mods = self.mods_dir(instance)
+        os.makedirs(mods, exist_ok=True)
+        fname = self._safe_mod_filename(filename or url.split("?")[0].rstrip("/").split("/")[-1] or "mod.jar")
+        dest = os.path.join(mods, fname)
+        tmp = dest + ".tmp"
+        self.logger.info(f"Downloading mod {url} -> {dest}")
+        try:
+            self.dl.download(url, tmp, task_id=task_id, status_text="Качаю мод")
+            self._verify_hashes(tmp, sha512, sha1)
+            if not zipfile.is_zipfile(tmp):
+                raise RuntimeError("Скачанный файл не является `.jar`/ZIP — файл удалён")
+            os.replace(tmp, dest)
+        except Exception as e:
+            self.fs.safe_remove(tmp)
+            self.logger.error(f"Mod download failed: {e}")
+            if task_id:
+                self.event_bus.emit("task_finished", task_id=task_id, success=False, message=str(e))
+            raise
+        # метаданные мода
+        meta = self._load_meta(instance)
+        entry = {"filename": fname, "size": os.path.getsize(dest), "source": "modrinth" if source_meta else "url"}
+        if source_meta:
+            entry.update({k: v for k, v in source_meta.items() if k != "hashes"})
+            if source_meta.get("hashes"):
+                entry["hashes"] = source_meta["hashes"]
+        meta[fname] = entry
+        self._save_meta(instance, meta)
+        if task_id:
+            self.event_bus.emit("download_progress", task_id=task_id, current=1, total=1, status_text="Готово")
+            self.event_bus.emit("task_finished", task_id=task_id, success=True, message=f"Мод '{fname}' установлен")
+        self.logger.info(f"Mod installed: {dest}")
+        return entry
+
+    def download_modrinth(self, instance: str, project: str, version_id: str | None = None,
+                          loader: str | None = None, mc: str | None = None,
+                          task_id: str | None = None) -> dict:
+        """Найти подходящую версию мода на Modrinth и скачать `.jar` в `mods/`."""
+        loader = self._require_mod_loader(loader or self.instance_loader(instance))
+        mc = mc or self.instance_mc(instance)
+        versions = self.modrinth_versions(project, loader=loader, mc=mc)
+        if not versions:
+            raise RuntimeError(
+                f"На Modrinth нет версии '{project}' под {mc} / {loader}. "
+                "Проверьте версию Minecraft и лоадер экземпляра."
+            )
+        chosen = None
+        if version_id:
+            for v in versions:
+                if v.get("id") == version_id or v.get("version_number") == version_id:
+                    chosen = v
+                    break
+            if chosen is None:
+                raise RuntimeError(f"Версия '{version_id}' не найдена среди подходящих для {mc}/{loader}")
+        else:
+            chosen = versions[0]
+        jar = self._pick_jar(chosen)
+        if jar is None:
+            raise RuntimeError(f"У версии '{chosen.get('version_number')}' нет `.jar` файла")
+        hashes = jar.get("hashes", {}) or {}
+        source_meta = {
+            "project_id": chosen.get("project_id"), "version_id": chosen.get("id"),
+            "version_number": chosen.get("version_number"), "name": chosen.get("name"),
+            "mc": mc, "loader": loader, "hashes": hashes, "url": jar.get("url"),
+        }
+        return self.download_mod_jar(
+            instance, url=jar["url"], filename=jar.get("filename"),
+            sha512=hashes.get("sha512"), sha1=hashes.get("sha1"),
+            task_id=task_id, source_meta=source_meta,
+        )
+
+    # ---------- ресурспаки / шейдеры ----------
+
+    CONTENT_DIRS = {"resourcepack": "resourcepacks", "shader": "shaderpacks"}
+
+    def content_dir(self, instance: str, kind: str) -> str:
+        sub = self.CONTENT_DIRS.get(kind)
+        if not sub:
+            raise RuntimeError(f"Неизвестный тип контента: {kind}")
+        return os.path.join(self._instance_dir(instance), sub)
+
+    @staticmethod
+    def _pick_content_file(version: dict) -> dict | None:
+        """Основной файл версии: `.zip` (реже `.jar`), без sources."""
+        files = version.get("files", []) or []
+        files = [f for f in files
+                 if f.get("file_type") in (None, "", "unknown")
+                 and str(f.get("filename", "")).lower().endswith((".zip", ".jar"))]
+        for f in files:
+            if f.get("primary"):
+                return f
+        return files[0] if files else None
+
+    @staticmethod
+    def _safe_content_filename(name: str) -> str:
+        name = os.path.basename((name or "").strip()).replace("\\", "/").split("/")[-1]
+        name = _MOD_FNAME_BAD.sub("_", name)
+        if not name or name in (".", "..") or name.startswith(".") or ".." in name:
+            raise RuntimeError(f"Недопустимое имя файла: {name!r}")
+        if not name.lower().endswith((".zip", ".jar")):
+            name += ".zip"
+        return name
+
+    def download_content(self, instance: str, kind: str, url: str,
+                         filename: str | None = None,
+                         sha512: str | None = None, sha1: str | None = None,
+                         task_id: str | None = None,
+                         source_meta: dict | None = None) -> dict:
+        if not str(url).lower().startswith("https://"):
+            raise RuntimeError(f"Только HTTPS-ссылки: {url}")
+        dest_dir = self.content_dir(instance, kind)
+        os.makedirs(dest_dir, exist_ok=True)
+        fname = self._safe_content_filename(
+            filename or url.split("?")[0].rstrip("/").split("/")[-1] or "content.zip")
+        dest = os.path.join(dest_dir, fname)
+        tmp = dest + ".tmp"
+        self.logger.info(f"Downloading {kind} {url} -> {dest}")
+        try:
+            self.dl.download(url, tmp, task_id=task_id, status_text="Качаю файл")
+            self._verify_hashes(tmp, sha512, sha1)
+            if not zipfile.is_zipfile(tmp):
+                raise RuntimeError("Скачанный файл не является ZIP — файл удалён")
+            os.replace(tmp, dest)
+        except Exception as e:
+            self.fs.safe_remove(tmp)
+            self.logger.error(f"{kind} download failed: {e}")
+            if task_id:
+                self.event_bus.emit("task_finished", task_id=task_id,
+                                    success=False, message=str(e))
+            raise
+        meta_path = os.path.join(dest_dir, ".content_meta.json")
+        meta = self.fs.json_read(meta_path) or {}
+        entry = {"filename": fname, "size": os.path.getsize(dest),
+                 "source": "modrinth" if source_meta else "url"}
+        if source_meta:
+            entry.update({k: v for k, v in source_meta.items() if k != "hashes"})
+        meta[fname] = entry
+        self.fs.json_write(meta_path, meta)
+        if task_id:
+            self.event_bus.emit("download_progress", task_id=task_id,
+                                current=1, total=1, status_text="Готово")
+            self.event_bus.emit("task_finished", task_id=task_id, success=True,
+                                message=f"'{fname}' установлен")
+        self.logger.info(f"{kind} installed: {dest}")
+        return entry
+
+    def download_modrinth_content(self, instance: str, project: str, kind: str,
+                                  mc: str | None = None,
+                                  version_id: str | None = None,
+                                  task_id: str | None = None) -> dict:
+        """Скачать ресурспак/шейдер с Modrinth в нужную папку экземпляра."""
+        versions = self.modrinth_versions(project, mc=mc)
+        if not versions and mc:
+            # многие паки не перечисляют точную версию — берём без фильтра
+            versions = self.modrinth_versions(project, mc=None)
+        if not versions:
+            raise RuntimeError(f"У проекта '{project}' нет подходящих файлов.")
+        chosen = versions[0]
+        if version_id:
+            for v in versions:
+                if v.get("id") == version_id or v.get("version_number") == version_id:
+                    chosen = v
+                    break
+        f = self._pick_content_file(chosen)
+        if f is None:
+            raise RuntimeError(f"У версии '{chosen.get('version_number')}' нет файла")
+        hashes = f.get("hashes", {}) or {}
+        source_meta = {
+            "project_id": chosen.get("project_id"), "version_id": chosen.get("id"),
+            "version_number": chosen.get("version_number"), "name": chosen.get("name"),
+            "mc": mc, "kind": kind,
+        }
+        return self.download_content(
+            instance, kind, url=f["url"], filename=f.get("filename"),
+            sha512=hashes.get("sha512"), sha1=hashes.get("sha1"),
+            task_id=task_id, source_meta=source_meta)
+
+    def list_content(self, instance: str, kind: str) -> list[dict]:
+        d = self.content_dir(instance, kind)
+        meta = self.fs.json_read(os.path.join(d, ".content_meta.json")) or {}
+        out = []
+        if os.path.isdir(d):
+            for fn in sorted(os.listdir(d)):
+                if fn.startswith(".") or not fn.lower().endswith((".zip", ".jar")):
+                    continue
+                p = os.path.join(d, fn)
+                if not os.path.isfile(p):
+                    continue
+                info = {"filename": fn, "size": os.path.getsize(p), "enabled": True}
+                info.update(meta.get(fn, {}))
+                out.append(info)
+        return out
+
+    def remove_content(self, instance: str, kind: str, filename: str) -> bool:
+        safe = os.path.basename((filename or "").replace("\\", "/"))
+        if not safe or safe.startswith(".") or ".." in safe:
+            return False
+        ok = self.fs.safe_remove(os.path.join(self.content_dir(instance, kind), safe))
+        meta_path = os.path.join(self.content_dir(instance, kind), ".content_meta.json")
+        meta = self.fs.json_read(meta_path) or {}
+        if safe in meta:
+            del meta[safe]
+            self.fs.json_write(meta_path, meta)
+        return ok
+
+    def open_content_folder(self, instance: str, kind: str) -> None:
+        d = self.content_dir(instance, kind)
+        os.makedirs(d, exist_ok=True)
+        if platform.system() == "Windows":
+            os.startfile(d)  # type: ignore[attr-defined]
+        elif platform.system() == "Darwin":
+            subprocess.call(["open", d])
+        else:
+            subprocess.call(["xdg-open", d])
+
+    # ---------- список / удаление ----------
+
+    def list_mods(self, instance: str) -> list[dict]:
+        mods = self.mods_dir(instance)
+        meta = self._load_meta(instance)
+        out = []
+        if os.path.isdir(mods):
+            for fn in sorted(os.listdir(mods)):
+                if not fn.lower().endswith(".jar"):
+                    continue
+                p = os.path.join(mods, fn)
+                info = {"filename": fn, "size": os.path.getsize(p), "enabled": True}
+                info.update(meta.get(fn, {}))
+                out.append(info)
+        return out
+
+    def remove_mod(self, instance: str, filename: str) -> bool:
+        safe = self._safe_mod_filename(filename)
+        ok = self.fs.safe_remove(os.path.join(self.mods_dir(instance), safe))
+        meta = self._load_meta(instance)
+        if safe in meta:
+            del meta[safe]
+            self._save_meta(instance, meta)
+        return ok
+
+    def open_mods_folder(self, instance: str) -> None:
+        d = self.mods_dir(instance)
+        os.makedirs(d, exist_ok=True)
+        if platform.system() == "Windows":
+            os.startfile(d)  # type: ignore[attr-defined]
+        elif platform.system() == "Darwin":
+            subprocess.call(["open", d])
+        else:
+            subprocess.call(["xdg-open", d])
+
+
+# ============================================================
 #  UpdateManager — самообновление лаунчера
 # ============================================================
 
@@ -1333,7 +1714,7 @@ class UpdateManager:
         """Вернуть {version, notes, url, sha256}, если есть версия новее, иначе None."""
         try:
             req = urllib.request.Request(
-                self.config.update_manifest_url, headers={"User-Agent": "Plauncher"}
+                self.config.update_manifest_url, headers={"User-Agent": "Pownlauncher"}
             )
             with urllib.request.urlopen(req, timeout=10) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
@@ -1427,57 +1808,39 @@ class LauncherEngine:
             self.logger, self.config, self.fs, self.dl, self.java, self.event_bus
         )
         self.updater = UpdateManager(self.logger, self.config, self.fs, self.dl)
+        self.mods = ModManager(self.logger, self.config, self.fs, self.dl, self.event_bus)
 
     def ensure_dependencies(self) -> str:
+        """Только проверка, без автоматического pip (идея 3: лёгкий старт).
+
+        Зависимости фиксируются в requirements.txt / сборке PyInstaller.
+        Обновлять minecraft-launcher-lib вручную:
+        `pip install --upgrade minecraft-launcher-lib` (нужна версия >= 8.0).
+        """
         if getattr(sys, "frozen", False):
             return ""
         has_neo = self.install._has_neoforge()
         has_quilt = self.install._has_quilt()
         if has_neo and has_quilt:
             return ""
-        pip_error = None
-        try:
-            result = subprocess.run(
-                [sys.executable, "-m", "pip", "install", "--upgrade", "minecraft-launcher-lib"],
-                capture_output=True, text=True, timeout=60
-            )
-            if result.returncode != 0:
-                pip_error = (result.stderr or result.stdout or "неизвестная ошибка pip").strip()[-300:]
-            else:
-                import importlib
-                importlib.reload(mll)
-                for sub in ("mod_loader", "quilt", "forge", "fabric"):
-                    try:
-                        submod = importlib.import_module(f"minecraft_launcher_lib.{sub}")
-                        setattr(mll, sub, submod)
-                    except ImportError:
-                        pass
-        except subprocess.TimeoutExpired:
-            pip_error = "pip install превысил таймаут (60с) — возможно, нет сети"
-        except Exception as e:
-            pip_error = str(e)
-        has_neo = self.install._has_neoforge()
-        has_quilt = self.install._has_quilt()
-        if has_neo and has_quilt:
-            return "minecraft-launcher-lib обновлен"
         missing = []
         if not has_neo:
             missing.append("NeoForge")
         if not has_quilt:
             missing.append("Quilt")
-        installed_ver = getattr(mll, "__version__", "неизвестна")
-        self.logger.error(f"ensure_dependencies: missing={missing}, pip_error={pip_error}, version={installed_ver}")
+        self.logger.error(f"ensure_dependencies: missing={missing}")
         msg = f"Внимание: {', '.join(missing)} не поддерживаются." + "\n"
-        if pip_error:
-            msg += f"Ошибка pip: {pip_error}" + "\n"
         msg += "Обновите вручную: pip install --upgrade minecraft-launcher-lib (нужна версия >= 8.0)"
         return msg
 
     def get_total_ram_gb(self) -> float:
+        # stdlib, без зависимости psutil
         try:
-            import psutil
-            return psutil.virtual_memory().total / (1024 ** 3)
-        except Exception:
+            pages = os.sysconf("SC_PHYS_PAGES")
+            page_size = os.sysconf("SC_PAGE_SIZE")
+            if pages > 0 and page_size > 0:
+                return pages * page_size / (1024 ** 3)
+        except (ValueError, OSError, AttributeError):
             pass
         if platform.system() == "Windows":
             try:
@@ -1707,37 +2070,6 @@ def _get_engine() -> LauncherEngine:
     return _engine
 
 
-_shim_registry: dict[str, tuple[callable, callable]] = {}
-
-
-def _shim_attach_callback(engine: LauncherEngine, task_id: str, callback: dict) -> None:
-    target_id = task_id
-
-    def on_progress(task_id, current, total, status_text):
-        if task_id != target_id:
-            return
-        if total:
-            callback.get("setMax", lambda v: None)(total)
-        callback.get("setProgress", lambda v: None)(current)
-        callback.get("setStatus", lambda t: None)(status_text)
-
-    def on_finished(task_id, success, message):
-        if task_id != target_id:
-            return
-
-    engine.event_bus.subscribe("download_progress", on_progress)
-    engine.event_bus.subscribe("task_finished", on_finished)
-    _shim_registry[task_id] = (on_progress, on_finished)
-
-
-def _shim_detach_callback(engine: LauncherEngine, task_id: str) -> None:
-    handlers = _shim_registry.pop(task_id, None)
-    if handlers:
-        on_progress, on_finished = handlers
-        engine.event_bus.unsubscribe("download_progress", on_progress)
-        engine.event_bus.unsubscribe("task_finished", on_finished)
-
-
 LOG_PATH = _get_engine().logger.log_path
 
 
@@ -1837,19 +2169,12 @@ def is_custom_installed(name: str) -> bool:
     return _get_engine().install.is_custom_installed(name)
 
 
-def install_custom(mc: str, loader: str, name: str, callback=None, task_id=None) -> str:
+def install_custom(mc: str, loader: str, name: str, task_id=None) -> str:
+    """Единый путь: события идут через EventBus, подписка — снаружи (UITaskManager)."""
     engine = _get_engine()
-    if task_id is not None:
-        # UI передал свой task_id — используем его напрямую без обвязки callback
-        return engine.install.install_custom(mc, loader, name, task_id)
-    if callback is None:
-        return engine.install.install_custom(mc, loader, name, None)
-    task_id = f"install:{name}:{uuid.uuid4().hex[:6]}"
-    _shim_attach_callback(engine, task_id, callback)
-    try:
-        return engine.install.install_custom(mc, loader, name, task_id)
-    finally:
-        _shim_detach_callback(engine, task_id)
+    if task_id is None:
+        task_id = f"install:{name}:{uuid.uuid4().hex[:6]}"
+    return engine.install.install_custom(mc, loader, name, task_id)
 
 
 def launch_custom(name: str, mc: str, loader: str, user: str, ram: int | None = None) -> subprocess.Popen:
@@ -1864,38 +2189,20 @@ def is_build_update_available(name: str, manifest: dict | None = None) -> bool:
     return _get_engine().install.is_build_update_available(name, manifest)
 
 
-def download_build(name: str, url: str | None = None, callback=None, task_id=None) -> None:
+def download_build(name: str, url: str | None = None, task_id=None) -> None:
+    """Единый путь через EventBus."""
     engine = _get_engine()
-    if task_id is not None:
-        # UI передал свой task_id — используем его напрямую без обвязки callback
-        engine.install.download_build(name, url, task_id)
-        return
-    if callback is None:
-        engine.install.download_build(name, url, None)
-        return
-    task_id = f"build:{name}:{uuid.uuid4().hex[:6]}"
-    _shim_attach_callback(engine, task_id, callback)
-    try:
-        engine.install.download_build(name, url, task_id)
-    finally:
-        _shim_detach_callback(engine, task_id)
+    if task_id is None:
+        task_id = f"build:{name}:{uuid.uuid4().hex[:6]}"
+    engine.install.download_build(name, url, task_id)
 
 
-def update_build(name: str, callback=None, task_id=None) -> None:
+def update_build(name: str, task_id=None) -> None:
+    """Единый путь через EventBus."""
     engine = _get_engine()
-    if task_id is not None:
-        # UI передал свой task_id — используем его напрямую без обвязки callback
-        engine.install.update_build(name, task_id)
-        return
-    if callback is None:
-        engine.install.update_build(name, None)
-        return
-    task_id = f"update:{name}:{uuid.uuid4().hex[:6]}"
-    _shim_attach_callback(engine, task_id, callback)
-    try:
-        engine.install.update_build(name, task_id)
-    finally:
-        _shim_detach_callback(engine, task_id)
+    if task_id is None:
+        task_id = f"update:{name}:{uuid.uuid4().hex[:6]}"
+    engine.install.update_build(name, task_id)
 
 
 def list_installed() -> list[dict]:
@@ -1912,6 +2219,78 @@ def open_instance_folder_path(path: str) -> None:
 
 def add_play_time(name: str, minutes: int) -> None:
     _get_engine().add_play_time(name, minutes)
+
+
+# ---------- моды (Modrinth + прямая HTTPS-ссылка) ----------
+
+def search_mods_modrinth(query: str, loader: str | None = None, mc: str | None = None,
+                         limit: int = 20, offset: int = 0, index: str = "relevance",
+                         project_type: str = "mod") -> list[dict]:
+    return _get_engine().mods.search_modrinth(query, loader=loader, mc=mc, limit=limit,
+                                              offset=offset, index=index,
+                                              project_type=project_type)
+
+
+def modrinth_versions(project: str, loader: str | None = None, mc: str | None = None) -> list[dict]:
+    return _get_engine().mods.modrinth_versions(project, loader=loader, mc=mc)
+
+def modrinth_project(project: str) -> dict:
+    """Полная карточка проекта Modrinth: `GET /v2/project/{id|slug}` (`title`, `description`, `body`, `icon_url`, `gallery`, ...)."""
+    return _get_engine().mods.modrinth_project(project)
+
+
+def download_modrinth(instance: str, project: str, version_id: str | None = None,
+                      loader: str | None = None, mc: str | None = None, task_id: str | None = None) -> dict:
+    """Скачать мод с Modrinth в `custom/<instance>/mods/`. Единый EventBus."""
+    return _get_engine().mods.download_modrinth(instance, project, version_id=version_id,
+                                                loader=loader, mc=mc, task_id=task_id)
+
+
+def download_mod_jar(instance: str, url: str, filename: str | None = None,
+                     sha512: str | None = None, sha1: str | None = None, task_id: str | None = None) -> dict:
+    """Скачать `.jar` по прямой HTTPS-ссылке в `mods/`. Единый EventBus."""
+    return _get_engine().mods.download_mod_jar(instance, url=url, filename=filename,
+                                               sha512=sha512, sha1=sha1, task_id=task_id)
+
+
+def list_mods(instance: str) -> list[dict]:
+    return _get_engine().mods.list_mods(instance)
+
+
+def remove_mod(instance: str, filename: str) -> bool:
+    return _get_engine().mods.remove_mod(instance, filename)
+
+
+def open_mods_folder(instance: str) -> None:
+    _get_engine().mods.open_mods_folder(instance)
+
+
+def download_modrinth_content(instance: str, project: str, kind: str,
+                              mc: str | None = None, version_id: str | None = None,
+                              task_id: str | None = None) -> dict:
+    """Скачать ресурспак (`resourcepack`) или шейдер (`shader`) с Modrinth."""
+    return _get_engine().mods.download_modrinth_content(
+        instance, project, kind, mc=mc, version_id=version_id, task_id=task_id)
+
+
+def list_content(instance: str, kind: str) -> list[dict]:
+    return _get_engine().mods.list_content(instance, kind)
+
+
+def remove_content(instance: str, kind: str, filename: str) -> bool:
+    return _get_engine().mods.remove_content(instance, kind, filename)
+
+
+def open_content_folder(instance: str, kind: str) -> None:
+    _get_engine().mods.open_content_folder(instance, kind)
+
+
+def instance_loader(instance: str) -> str:
+    return _get_engine().mods.instance_loader(instance)
+
+
+def instance_mc(instance: str) -> str:
+    return _get_engine().mods.instance_mc(instance)
 
 
 def check_launcher_update() -> dict | None:
