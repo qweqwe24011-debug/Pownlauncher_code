@@ -347,7 +347,7 @@ def _open_logs():
 # ---------- profile ----------
 
 def prof():
-    prwin = _modal(win, "Профиль", 380, 440)
+    prwin = _modal(win, "Профиль", 380, 490)
     h = ctk.CTkFrame(prwin, fg_color="transparent", height=60)
     h.pack(fill="x", padx=24, pady=(20, 0))
     if _player_img:
@@ -379,9 +379,12 @@ def prof():
     ram_slider.pack(side="left", fill="x", expand=True, padx=8)
     ctk.CTkLabel(ram_row, text=str(ram_max), font=MC_FONT_SMALL, text_color=TEXT_MUTED, width=24).pack(side="left")
 
-    _mc_button(prwin, text="Открыть логи", command=_open_logs, width=320, height=36,
+    _mc_button(prwin, text="📄 Открыть логи", command=_open_logs, width=320, height=36,
                fg_color=STONE_DARK, hover_color=STONE_LIGHT, text_color=TEXT_SECONDARY,
                font=MC_FONT_SMALL).pack(pady=(8, 0))
+    _mc_button(prwin, text="🔄 Проверить обновление", command=_check_update_bg,
+               width=320, height=36, fg_color=STONE_DARK, hover_color=STONE_LIGHT,
+               text_color=TEXT_SECONDARY, font=MC_FONT_SMALL).pack(pady=(8, 0))
 
     def save():
         global username, ram_gb
@@ -625,15 +628,18 @@ def open_custom_installer():
 
 # ---------- build downloader ----------
 
-def open_build_downloader():
+def open_build_downloader(host=None):
     clodmain.cleanup_broken()
-    bwin = _modal(win, "Скачать сборку", 460, 620)
-    h = ctk.CTkFrame(bwin, fg_color="transparent", height=60)
-    h.pack(fill="x", padx=24, pady=(20, 0))
-    if _chest_img:
-        ctk.CTkLabel(h, image=_chest_img, text="").pack(side="left", padx=(0, 12))
-    ctk.CTkLabel(h, text="Готовые сборки", font=MC_FONT_BIG, text_color=TEXT_PRIMARY).pack(side="left")
-    ctk.CTkFrame(bwin, fg_color=STONE_BORDER, height=2).pack(fill="x", padx=24, pady=(12, 16))
+    if host is not None:
+        bwin = host
+    else:
+        bwin = _modal(win, "Скачать сборку", 460, 620)
+        h = ctk.CTkFrame(bwin, fg_color="transparent", height=60)
+        h.pack(fill="x", padx=24, pady=(20, 0))
+        if _chest_img:
+            ctk.CTkLabel(h, image=_chest_img, text="").pack(side="left", padx=(0, 12))
+        ctk.CTkLabel(h, text="Готовые сборки", font=MC_FONT_BIG, text_color=TEXT_PRIMARY).pack(side="left")
+        ctk.CTkFrame(bwin, fg_color=STONE_BORDER, height=2).pack(fill="x", padx=24, pady=(12, 16))
 
     engine = clodmain._get_engine()
     task_mgr = UITaskManager(engine.event_bus, bwin)
@@ -912,7 +918,11 @@ def open_build_downloader():
         task_mgr.cleanup()
         bwin.destroy()
 
-    bwin.protocol("WM_DELETE_WINDOW", on_close)
+    if host is None:
+        bwin.protocol("WM_DELETE_WINDOW", on_close)
+    else:
+        # Хаб вызовет это при своём закрытии, чтобы отписать вкладку от EventBus.
+        return task_mgr.cleanup
 
 
 # ---------- моды (Modrinth) ----------
@@ -1186,6 +1196,100 @@ def _translate_text(text):
     return "".join(out)
 
 
+def _description_block(parent, body_text, pid, host, status_lbl,
+                       translate_cache, selected_pid, height=110, font_size=14):
+    """Блок «ОПИСАНИЕ» с кнопкой перевода. Кэш переводов живёт в памяти."""
+    wrap = ctk.CTkFrame(parent, fg_color="transparent")
+    head = ctk.CTkFrame(wrap, fg_color="transparent")
+    head.pack(fill="x", pady=(2, 2))
+    ctk.CTkLabel(head, text="ОПИСАНИЕ", font=MC_FONT_SMALL,
+                 text_color=TEXT_MUTED, anchor="w").pack(side="left")
+    trans_btn = _mc_button(head, text="🌐 Перевести", width=124, height=26,
+                           fg_color=STONE_DARK, hover_color=STONE_LIGHT,
+                           text_color=TEXT_SECONDARY, font=MC_FONT_SMALL)
+    trans_btn.pack(side="right")
+    tb = ctk.CTkTextbox(wrap, height=height, corner_radius=0, border_width=0,
+                        fg_color=BG_CARD, text_color=TEXT_PRIMARY,
+                        font=("Consolas", font_size), wrap="word",
+                        scrollbar_button_color=STONE_BORDER,
+                        scrollbar_button_hover_color=STONE_LIGHT)
+    tb.pack(fill="both", expand=True)
+
+    state = {"text": body_text,
+             "translated": translate_cache.get(pid),
+             "showing": "orig", "busy": False}
+
+    def show_body(t):
+        try:
+            tb.configure(state="normal")
+            tb.delete("1.0", "end")
+            tb.insert("1.0", t)
+            tb.configure(state="disabled")
+            tb.see("1.0")
+        except Exception:
+            pass
+
+    def set_btn(text, enabled=True):
+        try:
+            if tb.winfo_exists() and trans_btn.winfo_exists():
+                trans_btn.configure(text=text, state="normal" if enabled else "disabled")
+        except Exception:
+            pass
+
+    def toggle_translate():
+        if state["busy"] or not tb.winfo_exists():
+            return
+        if state["showing"] == "trans":
+            state["showing"] = "orig"
+            show_body(state["text"])
+            set_btn("🌐 Перевести")
+            return
+        if state["translated"] is not None:
+            state["showing"] = "trans"
+            show_body(state["translated"])
+            set_btn("Оригинал")
+            return
+        if not state["text"].strip():
+            return
+        state["busy"] = True
+        set_btn("Перевод…", False)
+        src = state["text"]
+
+        def worker():
+            try:
+                translated, err = _translate_text(src), None
+            except Exception as e:
+                translated, err = None, str(e)
+
+            def apply():
+                if not tb.winfo_exists() or selected_pid["v"] != pid:
+                    return
+                state["busy"] = False
+                if translated:
+                    state["translated"] = translated
+                    state["showing"] = "trans"
+                    translate_cache[pid] = translated
+                    show_body(translated)
+                    set_btn("Оригинал")
+                else:
+                    set_btn("🌐 Перевести")
+                    try:
+                        status_lbl.configure(
+                            text=f"Перевод недоступен: {_short(str(err or ''), 70)}",
+                            text_color=WARNING)
+                    except Exception:
+                        pass
+            host.after(0, apply)
+        threading.Thread(target=worker, daemon=True).start()
+
+    show_body(body_text)
+    if not body_text.strip():
+        set_btn("🌐 Нет описания", False)
+    else:
+        trans_btn.configure(command=toggle_translate)
+    return wrap
+
+
 def _open_gallery(parent, mod_title, gallery):
     """Окно просмотра всех картинок мода: стрелки, счётчик и миниатюры."""
     images = []
@@ -1295,661 +1399,6 @@ def _open_gallery(parent, mod_title, gallery):
 
 
 # ---------- моды (Modrinth) ----------
-
-def open_mods(entry):
-    name = entry["folder_name"]
-    mc = entry.get("mc_version", "")
-    loader = (entry.get("loader") or "vanilla").lower()
-    disp = entry.get("display_name") or mc or name
-    MOD_LOADERS = getattr(clodmain, "MOD_LOADERS", ("fabric", "forge", "neoforge", "quilt"))
-
-    sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
-    mw = min(1280, max(1040, sw - 160))
-    mh = min(980, max(700, sh - 100))
-    mwin = _modal(win, f"Моды — {disp}", mw, mh)
-    mwin.resizable(True, True)
-    mwin.minsize(1040, 680)
-    hdr = _header(mwin, "🧩", "Моды (Modrinth)", compact=True)
-    search_btn = _mc_button(hdr, text="Найти", width=100, height=34,
-                            fg_color=ACCENT, hover_color=ACCENT_HOVER,
-                            font=MC_FONT_SMALL, command=lambda: do_search())
-    search_btn.pack(side="right")
-    search_entry = _mc_entry(hdr, width=300, height=34,
-                             placeholder_text="Поиск мода на Modrinth…",
-                             placeholder_text_color=TEXT_MUTED)
-    search_entry.pack(side="right", padx=(8, 0))
-    search_entry.bind("<Return>", lambda e: do_search())
-
-    engine = clodmain._get_engine()
-    task_mgr = UITaskManager(engine.event_bus, mwin)
-    busy = {"active": False}
-    img_refs = {}
-    project_cache = {}
-    translate_cache = {}
-    selected_pid = {"v": None}
-
-    # нижняя панель — компактная, резервируем до body
-    bottom = ctk.CTkFrame(mwin, fg_color="transparent")
-    bottom.pack(side="bottom", fill="x", padx=24, pady=(4, 10))
-    _mc_button(bottom, text="Закрыть", width=120, height=32, fg_color=STONE_DARK,
-               hover_color=STONE_LIGHT, text_color=TEXT_SECONDARY, font=MC_FONT_SMALL,
-               command=lambda: on_close()).pack(side="right", padx=(12, 0))
-    status_box = ctk.CTkFrame(bottom, fg_color="transparent")
-    status_box.pack(side="left", fill="x", expand=True)
-    status_lbl = ctk.CTkLabel(status_box, text="Загрузка популярных модов…",
-                              font=MC_FONT_SMALL, text_color=TEXT_MUTED, anchor="w")
-    status_lbl.pack(fill="x")
-    bar = ctk.CTkProgressBar(status_box, height=6, corner_radius=0, progress_color=ACCENT,
-                             mode="determinate", fg_color=STONE_DARK)
-    bar.set(0)
-    bar.pack(fill="x", pady=(2, 0))
-
-    body = ctk.CTkFrame(mwin, fg_color="transparent")
-    body.pack(fill="both", expand=True, padx=24)
-    body.grid_rowconfigure(0, weight=1)
-    body.grid_columnconfigure(0, weight=0, minsize=250)
-    body.grid_columnconfigure(1, weight=1)
-
-    # ---------- слева: версия + мои моды ----------
-    side = ctk.CTkFrame(body, fg_color=BG_INPUT, corner_radius=0,
-                        border_width=1, border_color=STONE_BORDER)
-    side.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
-    side.grid_rowconfigure(2, weight=1)
-    side.grid_columnconfigure(0, weight=1)
-
-    ctk.CTkLabel(side, text=f"{mc} · {loader}", font=MC_FONT,
-                 text_color=TEXT_PRIMARY, anchor="w").grid(row=0, column=0, sticky="w",
-                                                          padx=14, pady=(14, 0))
-    side_head = ctk.CTkFrame(side, fg_color="transparent")
-    side_head.grid(row=1, column=0, sticky="ew", padx=14, pady=(18, 4))
-    ctk.CTkLabel(side_head, text="МОИ МОДЫ", font=MC_FONT_SMALL,
-                 text_color=TEXT_MUTED).pack(side="left")
-    installed_count = ctk.CTkLabel(side_head, text="", font=MC_FONT_SMALL, text_color=TEXT_MUTED)
-    installed_count.pack(side="right")
-
-    installed = ctk.CTkScrollableFrame(side, fg_color="transparent", corner_radius=0,
-                                       scrollbar_button_color=STONE_BORDER,
-                                       scrollbar_button_hover_color=STONE_LIGHT)
-    installed.grid(row=2, column=0, sticky="nsew", padx=8, pady=(0, 8))
-
-    _mc_button(side, text="📁 Папка модов", height=34, fg_color=STONE_DARK,
-               hover_color=STONE_LIGHT, text_color=TEXT_SECONDARY, font=MC_FONT_SMALL,
-               command=lambda: clodmain.open_mods_folder(name)).grid(
-        row=3, column=0, sticky="ew", padx=10, pady=(0, 10))
-
-    # ---------- справа: поиск, витрина, списки ----------
-    main = ctk.CTkFrame(body, fg_color="transparent")
-    main.grid(row=0, column=1, sticky="nsew")
-    main.grid_columnconfigure(0, weight=1)
-    main.grid_rowconfigure(1, weight=1)
-
-    hero = ctk.CTkFrame(main, fg_color=BG_INPUT, corner_radius=0,
-                        border_width=1, border_color=STONE_BORDER)
-    hero.grid(row=0, column=0, sticky="ew", pady=(0, 10))
-
-    lists = ctk.CTkFrame(main, fg_color="transparent")
-    lists.grid(row=1, column=0, sticky="nsew")
-    lists.grid_rowconfigure(0, weight=1)
-    lists.grid_columnconfigure(0, weight=1, uniform="modlists")
-    lists.grid_columnconfigure(1, weight=1, uniform="modlists")
-
-    def make_list(title):
-        box = ctk.CTkFrame(lists, fg_color=BG_INPUT, corner_radius=0,
-                           border_width=1, border_color=STONE_BORDER)
-        box.grid_rowconfigure(1, weight=1)
-        box.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(box, text=title, font=MC_FONT_SMALL, text_color=TEXT_MUTED,
-                     anchor="w").grid(row=0, column=0, sticky="w", padx=10, pady=(8, 2))
-        sc = ctk.CTkScrollableFrame(box, fg_color="transparent", corner_radius=0,
-                                    scrollbar_button_color=STONE_BORDER,
-                                    scrollbar_button_hover_color=STONE_LIGHT)
-        sc.grid(row=1, column=0, sticky="nsew", padx=4, pady=(0, 4))
-        return box, sc
-
-    search_box, search_list = make_list("МОДЫ")
-    search_box.grid(row=0, column=0, sticky="nsew", padx=(0, 5))
-    pop_box, pop_list = make_list("ПОПУЛЯРНЫЕ")
-    pop_box.grid(row=0, column=1, sticky="nsew", padx=(5, 0))
-
-    PER_PAGE = 20
-    search_feed = {
-        "sc": search_list, "tag": "search", "mode": "recent",
-        "query": "", "index": "updated", "offset": 0, "items": [],
-        "loading": False, "done": False, "gen": 0, "foot": None,
-        "empty": "Нет модов для этой версии.",
-    }
-    pop_feed = {
-        "sc": pop_list, "tag": "pop", "mode": "popular",
-        "query": "", "index": "downloads", "offset": 0, "items": [],
-        "loading": False, "done": False, "gen": 0, "foot": None,
-        "empty": "Популярных модов не найдено.",
-    }
-
-    def _swap_hero(new):
-        # Строим новое содержимое поверх старого и убираем старое только
-        # после этого — витрина не мигает и не «прыгает» при выборе мода.
-        old = [w for w in hero.winfo_children() if w is not new]
-        hero.grid_columnconfigure(0, weight=1)
-        hero.grid_rowconfigure(0, weight=1)
-        new.grid(row=0, column=0, sticky="nsew")
-        hero.update_idletasks()
-        for w in old:
-            w.destroy()
-
-    def render_hero_placeholder(text):
-        content = ctk.CTkFrame(hero, fg_color="transparent")
-        ctk.CTkLabel(content, text="🧩", font=("Consolas", 36, "bold")).pack(pady=(30, 4))
-        ctk.CTkLabel(content, text=text, font=MC_FONT_SMALL, text_color=TEXT_MUTED).pack(pady=(0, 20))
-        _swap_hero(content)
-
-    def render_hero(hit, proj=None):
-        content = ctk.CTkFrame(hero, fg_color="transparent")
-        pid = hit.get("project_id") or hit.get("slug")
-        data = proj or hit
-        title = data.get("title") or hit.get("title") or pid
-        desc = _short(data.get("description") or hit.get("description") or "", 74)
-        cats = data.get("categories") or hit.get("categories") or []
-        dl = data.get("downloads") or hit.get("downloads") or 0
-        gallery = (proj or {}).get("gallery") or []
-        img_url = None
-        if gallery:
-            g0 = gallery[0]
-            img_url = g0.get("raw_url") or g0.get("url")
-        if not img_url:
-            img_url = hit.get("icon_url")
-
-        content.grid_columnconfigure(0, weight=0)
-        content.grid_columnconfigure(1, weight=1)
-        content.grid_rowconfigure(0, weight=1)
-
-        img_col = ctk.CTkFrame(content, fg_color="transparent", width=400, height=255)
-        img_col.grid(row=0, column=0, padx=(10, 14), pady=8, sticky="n")
-        img_col.grid_propagate(False)
-        img_lbl = ctk.CTkLabel(img_col, text="", width=400, height=225)
-        img_lbl.pack()
-        _load_remote_image(img_url, (400, 225), img_lbl, mwin, img_refs,
-                           f"hero:{pid}", cover=bool(gallery),
-                           contain=not gallery, max_upscale=2 if not gallery else None)
-        if gallery:
-            hint_text = f"🖼 Все картинки ({len(gallery)})"
-            hint_color = ACCENT
-            hint_cmd = lambda: _open_gallery(mwin, title, gallery)
-        else:
-            hint_text = "🖼 Скриншотов нет"
-            hint_color = TEXT_MUTED
-            hint_cmd = None
-        hint = ctk.CTkButton(img_col, text=hint_text,
-                             font=MC_FONT_SMALL, text_color=hint_color,
-                             fg_color="transparent", hover_color=BG_CARD,
-                             border_width=0, corner_radius=0,
-                             height=24, width=200, command=hint_cmd,
-                             state="normal" if gallery else "disabled")
-        hint.pack(pady=(2, 0))
-        if gallery:
-            img_lbl.configure(cursor="hand2")
-            img_lbl.bind("<Button-1>", lambda e: _open_gallery(mwin, title, gallery))
-
-        info = ctk.CTkFrame(content, fg_color="transparent")
-        info.grid(row=0, column=1, sticky="nsew", padx=(0, 12), pady=8)
-        title_lbl = ctk.CTkLabel(info, text=_short(title, 60), height=44,
-                                 font=("Consolas", 17, "bold"),
-                                 text_color=TEXT_PRIMARY, anchor="w", justify="left",
-                                 wraplength=380)
-        title_lbl.pack(anchor="w", fill="x")
-
-        def _fit_text(event):
-            width = max(220, event.width - 8)
-            title_lbl.configure(wraplength=width)
-        info.bind("<Configure>", _fit_text)
-        meta = f"⬇ {_fmt_downloads(dl)}"
-        if cats:
-            meta += "  ·  " + ", ".join(map(str, cats[:4]))
-        ctk.CTkLabel(info, text=meta, font=MC_FONT_SMALL, text_color=TEXT_MUTED,
-                     anchor="w").pack(anchor="w", pady=(0, 6))
-
-        acts = ctk.CTkFrame(info, fg_color="transparent")
-        acts.pack(fill="x", pady=(0, 6))
-        _mc_button(acts, text="⬇ Скачать", width=140, height=34, fg_color=ACCENT,
-                   hover_color=ACCENT_HOVER, font=MC_FONT_SMALL,
-                   command=lambda p=pid: start_mod(p)).pack(side="left", padx=(0, 8))
-        page = f"https://modrinth.com/mod/{data.get('slug') or hit.get('slug') or pid}"
-        _mc_button(acts, text="Открыть на Modrinth", width=170, height=34,
-                   fg_color=STONE_DARK, hover_color=STONE_LIGHT, text_color=TEXT_SECONDARY,
-                   font=MC_FONT_SMALL, command=lambda u=page: webbrowser.open(u)).pack(side="left")
-
-        body_text = (_strip_md((proj or {}).get("body") or "") or desc)[:6000]
-        head = ctk.CTkFrame(info, fg_color="transparent")
-        head.pack(fill="x", pady=(2, 2))
-        ctk.CTkLabel(head, text="ОПИСАНИЕ", font=MC_FONT_SMALL,
-                     text_color=TEXT_MUTED, anchor="w").pack(side="left")
-        trans_btn = _mc_button(head, text="🌐 Перевести", width=124, height=26,
-                               fg_color=STONE_DARK, hover_color=STONE_LIGHT,
-                               text_color=TEXT_SECONDARY, font=MC_FONT_SMALL)
-        trans_btn.pack(side="right")
-        tb = ctk.CTkTextbox(info, height=210, corner_radius=0, border_width=0,
-                            fg_color=BG_CARD, text_color=TEXT_PRIMARY,
-                            font=("Consolas", 14), wrap="word",
-                            scrollbar_button_color=STONE_BORDER,
-                            scrollbar_button_hover_color=STONE_LIGHT)
-        tb.pack(fill="both", expand=True)
-
-        state = {"text": body_text,
-                 "translated": translate_cache.get(pid),
-                 "showing": "orig", "busy": False}
-
-        def show_body(t):
-            try:
-                tb.configure(state="normal")
-                tb.delete("1.0", "end")
-                tb.insert("1.0", t)
-                tb.configure(state="disabled")
-                tb.see("1.0")
-            except Exception:
-                pass
-
-        def set_btn(text, enabled=True):
-            try:
-                if tb.winfo_exists() and trans_btn.winfo_exists():
-                    trans_btn.configure(text=text, state="normal" if enabled else "disabled")
-            except Exception:
-                pass
-
-        def toggle_translate():
-            if state["busy"] or not tb.winfo_exists():
-                return
-            if state["showing"] == "trans":
-                state["showing"] = "orig"
-                show_body(state["text"])
-                set_btn("🌐 Перевести")
-                return
-            if state["translated"] is not None:
-                state["showing"] = "trans"
-                show_body(state["translated"])
-                set_btn("Оригинал")
-                return
-            if not state["text"].strip():
-                return
-            state["busy"] = True
-            set_btn("Перевод…", False)
-            src = state["text"]
-
-            def worker():
-                try:
-                    translated, err = _translate_text(src), None
-                except Exception as e:
-                    translated, err = None, str(e)
-
-                def apply():
-                    if not tb.winfo_exists() or selected_pid["v"] != pid:
-                        return
-                    state["busy"] = False
-                    if translated:
-                        state["translated"] = translated
-                        state["showing"] = "trans"
-                        translate_cache[pid] = translated
-                        show_body(translated)
-                        set_btn("Оригинал")
-                    else:
-                        set_btn("🌐 Перевести")
-                        try:
-                            status_lbl.configure(
-                                text=f"Перевод недоступен: {_short(str(err or ''), 70)}",
-                                text_color=WARNING)
-                        except Exception:
-                            pass
-                mwin.after(0, apply)
-            threading.Thread(target=worker, daemon=True).start()
-
-        show_body(body_text)
-        if not body_text.strip():
-            set_btn("🌐 Нет описания", False)
-        else:
-            trans_btn.configure(command=toggle_translate)
-        _swap_hero(content)
-        # Старые картинки витрины больше не нужны.
-        for k in list(img_refs):
-            if k.startswith("hero:") and k != f"hero:{pid}":
-                img_refs.pop(k, None)
-
-    def highlight(pid):
-        for sc in (search_list, pop_list, installed):
-            for row in sc.winfo_children():
-                try:
-                    row.configure(border_color=ACCENT if getattr(row, "_pid", None) == pid
-                                  else STONE_BORDER)
-                except Exception:
-                    pass
-
-    def select_mod(hit):
-        pid = hit.get("project_id") or hit.get("slug")
-        if not pid:
-            return
-        selected_pid["v"] = pid
-        highlight(pid)
-        cached = project_cache.get(pid)
-        render_hero(hit, cached)
-        if cached:
-            return
-
-        def worker():
-            try:
-                p = clodmain.modrinth_project(pid)
-                project_cache[pid] = p
-                if selected_pid["v"] == pid:
-                    mwin.after(0, lambda: render_hero(hit, p))
-            except Exception:
-                pass
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _feed_footer(feed, text=None):
-        foot = feed.get("foot")
-        if foot is not None:
-            try:
-                foot.destroy()
-            except Exception:
-                pass
-            feed["foot"] = None
-        if text:
-            lbl = ctk.CTkLabel(feed["sc"], text=text, font=MC_FONT_SMALL,
-                               text_color=TEXT_MUTED, anchor="w")
-            lbl.pack(fill="x", padx=6, pady=6)
-            feed["foot"] = lbl
-
-    def _maybe_load(feed):
-        if not mwin.winfo_exists() or feed["loading"] or feed["done"]:
-            return
-        try:
-            _first, last = feed["sc"]._parent_canvas.yview()
-        except Exception:
-            return
-        if last >= 0.995:
-            _load_more(feed)
-
-    def _feed_add(feed, hits):
-        _feed_footer(feed, None)
-        first = feed["offset"] == 0
-        start = feed["offset"]
-        if not hits:
-            feed["done"] = True
-            if not feed["items"]:
-                ctk.CTkLabel(feed["sc"], text=feed["empty"], font=MC_FONT_SMALL,
-                             text_color=TEXT_MUTED, wraplength=330,
-                             justify="left").pack(anchor="w", padx=6, pady=10)
-                if feed is search_feed and feed["mode"] == "search":
-                    search_btn.configure(state="normal")
-                    status_lbl.configure(text="Ничего не найдено", text_color=TEXT_MUTED)
-                elif feed is pop_feed:
-                    status_lbl.configure(
-                        text=f"Популярные не загрузились · {mc} · {loader}",
-                        text_color=WARNING)
-                    if not selected_pid["v"] and search_feed["items"]:
-                        select_mod(search_feed["items"][0])
-            return
-
-        for i, h in enumerate(hits):
-            pid = h.get("project_id") or h.get("slug")
-            row = ctk.CTkFrame(feed["sc"], fg_color=BG_CARD, corner_radius=0,
-                               border_width=1, border_color=STONE_BORDER)
-            row.pack(fill="x", padx=2, pady=3)
-            row._pid = pid
-            icon = ctk.CTkLabel(row, text="", width=30, height=30)
-            icon.pack(side="left", padx=(6, 6), pady=6)
-            _load_remote_image(h.get("icon_url"), (30, 30), icon, mwin, img_refs,
-                               f"row:{feed['tag']}:{start + i}")
-            box = ctk.CTkFrame(row, fg_color="transparent")
-            box.pack(side="left", fill="x", expand=True, pady=5)
-            title = ctk.CTkLabel(box, text=_short(h.get("title") or h.get("slug") or pid, 34),
-                                 font=MC_FONT_SMALL, text_color=TEXT_PRIMARY, anchor="w")
-            title.pack(anchor="w")
-            dl = ctk.CTkLabel(box, text=f"⬇ {_fmt_downloads(h.get('downloads'))}",
-                              font=MC_FONT_SMALL, text_color=TEXT_MUTED, anchor="w")
-            dl.pack(anchor="w")
-            for w in (row, icon, box, title, dl):
-                w.bind("<Button-1>", lambda e, hit=h: select_mod(hit))
-
-        feed["items"].extend(hits)
-        feed["offset"] += len(hits)
-        if len(hits) < PER_PAGE:
-            feed["done"] = True
-
-        if first and feed is pop_feed:
-            status_lbl.configure(text=f"Популярное и обновлённые · {mc} · {loader}",
-                                 text_color=TEXT_MUTED)
-            if not selected_pid["v"]:
-                select_mod(hits[0])
-        elif feed is search_feed and feed["mode"] == "search":
-            search_btn.configure(state="normal")
-            if first:
-                more = "" if feed["done"] else "+"
-                status_lbl.configure(
-                    text=f"Найдено: {feed['offset']}{more} · {mc} · {loader}",
-                    text_color=TEXT_MUTED)
-                select_mod(hits[0])
-            else:
-                status_lbl.configure(
-                    text=f"Загружено: {feed['offset']} · {mc} · {loader}",
-                    text_color=TEXT_MUTED)
-        elif (feed is search_feed and feed["mode"] == "recent"
-              and not selected_pid["v"] and pop_feed["done"]
-              and not pop_feed["items"]):
-            select_mod(hits[0])
-
-        _wheel(feed["sc"], on_scroll=lambda f=feed: _maybe_load(f))
-        highlight(selected_pid["v"])
-        if not feed["done"]:
-            mwin.after(60, lambda f=feed: _maybe_load(f))
-
-    def _load_more(feed):
-        if feed["loading"] or feed["done"] or not mwin.winfo_exists():
-            return
-        feed["loading"] = True
-        gen = feed["gen"]
-        q, index, offset = feed["query"], feed["index"], feed["offset"]
-        _feed_footer(feed, "Загрузка…")
-
-        def worker():
-            err = None
-            try:
-                hits = clodmain.search_mods_modrinth(
-                    q, loader=loader, mc=mc, limit=PER_PAGE,
-                    offset=offset, index=index)
-            except Exception as e:
-                hits, err = [], str(e)
-
-            def apply():
-                if not mwin.winfo_exists() or feed["gen"] != gen:
-                    return
-                feed["loading"] = False
-                if err:
-                    feed["done"] = True
-                    _feed_footer(feed, f"Ошибка загрузки: {_short(err, 50)}")
-                    if feed is search_feed and feed["mode"] == "search":
-                        search_btn.configure(state="normal")
-                        status_lbl.configure(text=f"Ошибка поиска: {_short(str(err), 80)}",
-                                             text_color=ERROR)
-                    elif feed is pop_feed:
-                        status_lbl.configure(
-                            text=f"Популярные не загрузились · {mc} · {loader}",
-                            text_color=WARNING)
-                        if not selected_pid["v"] and search_feed["items"]:
-                            select_mod(search_feed["items"][0])
-                    return
-                _feed_add(feed, hits)
-            mwin.after(0, apply)
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _reset_feed(feed, query, index, empty=None, mode=None):
-        feed["gen"] += 1
-        feed["query"] = query
-        feed["index"] = index
-        if empty is not None:
-            feed["empty"] = empty
-        if mode is not None:
-            feed["mode"] = mode
-        feed["offset"] = 0
-        feed["items"] = []
-        feed["loading"] = False
-        feed["done"] = False
-        _feed_footer(feed, None)
-        for w in feed["sc"].winfo_children():
-            w.destroy()
-        for k in list(img_refs):
-            if k.startswith(f"row:{feed['tag']}:"):
-                img_refs.pop(k, None)
-        _load_more(feed)
-
-    def reset_home():
-        selected_pid["v"] = None
-        status_lbl.configure(text="Загрузка популярных модов…", text_color=TEXT_MUTED)
-        _reset_feed(search_feed, "", "updated", mode="recent")
-        _reset_feed(pop_feed, "", "downloads", mode="popular")
-
-    def do_search():
-        q = search_entry.get().strip()
-        status_lbl.configure(text="Поиск на Modrinth…", text_color=TEXT_SECONDARY)
-        search_btn.configure(state="disabled")
-        _reset_feed(
-            search_feed, q, "relevance",
-            empty=f"Ничего не найдено для {mc} · {loader}.\nМод может поддерживать другую версию.",
-            mode="search")
-
-    def _watch(feed):
-        if not mwin.winfo_exists():
-            return
-        _maybe_load(feed)
-        mwin.after(350, lambda f=feed: _watch(f))
-
-    def render_installed_card(m):
-        """Карточка для мода, установленного вручную (без данных Modrinth)."""
-        content = ctk.CTkFrame(hero, fg_color="transparent")
-        content.grid_columnconfigure(1, weight=1)
-        content.grid_rowconfigure(0, weight=1)
-        box = ctk.CTkFrame(content, fg_color=BG_CARD, corner_radius=0,
-                           width=200, height=180)
-        box.grid(row=0, column=0, sticky="ns", padx=(8, 12), pady=8)
-        box.grid_propagate(False)
-        ctk.CTkLabel(box, text="📦", font=("Consolas", 40, "bold")).pack(pady=(38, 4))
-        ctk.CTkLabel(box, text=_short(m.get("version_number") or "локальный", 22),
-                     font=MC_FONT_SMALL, text_color=TEXT_MUTED).pack()
-        info = ctk.CTkFrame(content, fg_color="transparent")
-        info.grid(row=0, column=1, sticky="nsew", padx=(0, 12), pady=8)
-        ctk.CTkLabel(info, text=_short(m.get("name") or m.get("filename") or "Мод", 60),
-                     height=44, font=("Consolas", 17, "bold"), text_color=TEXT_PRIMARY,
-                     anchor="w", justify="left", wraplength=380).pack(anchor="w", fill="x")
-        size = m.get("size") or 0
-        meta = m.get("filename") or ""
-        if size:
-            meta += f"  ·  {size / (1024 * 1024):.1f} МБ"
-        ctk.CTkLabel(info, text=_short(meta, 80), font=MC_FONT_SMALL,
-                     text_color=TEXT_MUTED, anchor="w", justify="left",
-                     wraplength=380).pack(anchor="w", pady=(2, 8))
-        ctk.CTkLabel(info, text="Файл добавлен вручную — данных Modrinth для него нет.",
-                     font=MC_FONT_SMALL, text_color=TEXT_MUTED, anchor="w",
-                     justify="left", wraplength=380).pack(anchor="w", pady=(0, 8))
-        _mc_button(info, text="📁 Папка модов", width=160, height=34,
-                   fg_color=STONE_DARK, hover_color=STONE_LIGHT,
-                   text_color=TEXT_SECONDARY, font=MC_FONT_SMALL,
-                   command=lambda: clodmain.open_mods_folder(name)).pack(anchor="w")
-        _swap_hero(content)
-
-    def open_installed(m):
-        pid = m.get("project_id")
-        if pid:
-            select_mod({"project_id": pid,
-                        "title": m.get("name") or m.get("filename"),
-                        "slug": m.get("slug")})
-            return
-        for row in installed.winfo_children():
-            try:
-                row.configure(border_color=ACCENT
-                              if getattr(row, "_filename", None) == m.get("filename")
-                              else STONE_BORDER)
-            except Exception:
-                pass
-        render_installed_card(m)
-
-    def refresh_installed():
-        if not mwin.winfo_exists():
-            return
-        for w in installed.winfo_children():
-            w.destroy()
-        mods = clodmain.list_mods(name)
-        installed_count.configure(text=str(len(mods)) if mods else "")
-        if not mods:
-            ctk.CTkLabel(installed, text="Нет модов.\nВыберите мод справа.",
-                         font=MC_FONT_SMALL, text_color=TEXT_MUTED,
-                         justify="left").pack(anchor="w", padx=6, pady=8)
-            return
-        for m in mods:
-            row = ctk.CTkFrame(installed, fg_color=BG_CARD, corner_radius=0,
-                               border_width=1, border_color=STONE_BORDER)
-            row.pack(fill="x", padx=2, pady=3)
-            row._pid = m.get("project_id")
-            row._filename = m["filename"]
-            txt = m["filename"]
-            if m.get("version_number"):
-                txt += f"\n{m['version_number']}"
-            lbl = ctk.CTkLabel(row, text=txt, font=MC_FONT_SMALL, text_color=TEXT_PRIMARY,
-                               anchor="w", justify="left", wraplength=170)
-            lbl.pack(side="left", padx=8, pady=5, fill="x", expand=True)
-            for w in (row, lbl):
-                w.bind("<Button-1>", lambda e, mod=m: open_installed(mod))
-                try:
-                    w.configure(cursor="hand2")
-                except Exception:
-                    pass
-            _mc_button(row, text="✕", width=28, height=24, fg_color=DANGER,
-                       hover_color=DANGER_HOVER, font=MC_FONT_SMALL,
-                       command=lambda fn=m["filename"]: [clodmain.remove_mod(name, fn),
-                                                         refresh_installed()]
-                       ).pack(side="right", padx=6, pady=4)
-        _wheel(installed)
-        highlight(selected_pid["v"])
-
-    def on_progress(current, total, status_text):
-        p = min(current / total, 1.0) if total > 0 else 0.0
-        bar.set(p)
-        status_lbl.configure(text=status_text, text_color=TEXT_SECONDARY)
-
-    def on_finished(success, message):
-        busy["active"] = False
-        if not mwin.winfo_exists():
-            return
-        if success:
-            status_lbl.configure(text=message, text_color=SUCCESS)
-            refresh_installed()
-            refresh_custom_list()
-        else:
-            status_lbl.configure(text=f"Ошибка: {message}", text_color=ERROR)
-        bar.set(1 if success else 0)
-
-    def start_mod(project):
-        if busy["active"] or not project:
-            return
-        busy["active"] = True
-        task_id = f"ui:mod:{name}:{uuid.uuid4().hex[:6]}"
-        task_mgr.start_task(task_id, on_progress, on_finished)
-        bar.set(0)
-        status_lbl.configure(text="Качаю мод…", text_color=TEXT_SECONDARY)
-
-        def worker():
-            try:
-                clodmain.download_modrinth(name, project, loader=loader, mc=mc, task_id=task_id)
-            except Exception as e:
-                engine.event_bus.emit("task_finished", task_id=task_id, success=False, message=str(e))
-        threading.Thread(target=worker, daemon=True).start()
-
-    render_hero_placeholder("Загрузка популярных модов…")
-    refresh_installed()
-    reset_home()
-    mwin.after(400, lambda: _watch(search_feed))
-    mwin.after(400, lambda: _watch(pop_feed))
-
-    def on_close():
-        task_mgr.cleanup()
-        mwin.destroy()
-    mwin.protocol("WM_DELETE_WINDOW", on_close)
-
 
 # ---------- installed list ----------
 
@@ -2100,11 +1549,10 @@ def refresh_custom_list():
                    fg_color=STONE_DARK, hover_color=STONE_LIGHT,
                    text_color=TEXT_SECONDARY, font=MC_FONT_SMALL,
                    command=lambda e=entry: clodmain.open_instance_folder_path(clodmain.custom_dir(e["folder_name"]))).pack(side="right", padx=4)
-        if (entry.get("loader") or "").lower() in getattr(clodmain, "MOD_LOADERS", ("fabric", "forge", "neoforge", "quilt")):
-            _mc_button(row, text="🧩 Моды", width=84, height=28,
-                       fg_color=STONE_DARK, hover_color=STONE_LIGHT,
-                       text_color=TEXT_PRIMARY, font=MC_FONT_SMALL,
-                       command=lambda e=entry: open_mods(e)).pack(side="right", padx=4)
+        _mc_button(row, text="🧩 Контент", width=100, height=28,
+                   fg_color=STONE_DARK, hover_color=STONE_LIGHT,
+                   text_color=TEXT_PRIMARY, font=MC_FONT_SMALL,
+                   command=lambda e=entry: open_content_hub(e)).pack(side="right", padx=4)
         if entry["loader"] == "build" and entry.get("update_available"):
             _mc_button(row, text="Обновить", width=80, height=28,
                        fg_color=WARNING, hover_color="#d97706",
@@ -2169,23 +1617,577 @@ def play_selected():
     threading.Thread(target=worker, daemon=True).start()
 
 
-# ---------- «Дополнительно»: всё вторичное в одном месте (идея 1) ----------
+# ---------- ресурспаки / шейдеры (Modrinth) ----------
 
-def open_advanced():
-    awin = _modal(win, "Дополнительно", 380, 300)
-    _header(awin, "⚙", "Дополнительно")
-    _mc_button(awin, text="📦 Готовые сборки", width=320, height=44,
-               fg_color=STONE_DARK, hover_color=STONE_LIGHT, text_color=TEXT_PRIMARY, font=MC_FONT,
-               command=lambda: [awin.destroy(), open_build_downloader()]).pack(pady=6, padx=24)
-    _mc_button(awin, text="🔄 Проверить обновление", width=320, height=44,
-               fg_color=STONE_DARK, hover_color=STONE_LIGHT, text_color=TEXT_PRIMARY, font=MC_FONT,
-               command=lambda: [awin.destroy(), _check_update_bg()]).pack(pady=6, padx=24)
-    _mc_button(awin, text="📄 Открыть логи", width=320, height=44,
-               fg_color=STONE_DARK, hover_color=STONE_LIGHT, text_color=TEXT_SECONDARY, font=MC_FONT,
-               command=_open_logs).pack(pady=6, padx=24)
-    _mc_button(awin, text="Закрыть", width=320, height=38,
-               fg_color=STONE_DARK, hover_color=STONE_LIGHT, text_color=TEXT_SECONDARY, font=MC_FONT_SMALL,
-               command=awin.destroy).pack(pady=(12, 6), padx=24)
+CONTENT_TITLES = {"mod": "Моды", "resourcepack": "Ресурспаки", "shader": "Шейдеры"}
+CONTENT_ICONS = {"mod": "🧩", "resourcepack": "🎨", "shader": "✨"}
+
+
+def open_content_browser(kind, host=None, entry=None):
+    """Каталог Modrinth (моды/ресурспаки/шейдеры) в общем интерфейсе."""
+    ktitle = CONTENT_TITLES.get(kind, kind)
+    kicon = CONTENT_ICONS.get(kind, "📦")
+    is_mod = kind == "mod"
+    entry = entry if entry is not None else selected_entry["data"]
+    if not entry:
+        bottom_status.configure(text="Сначала выберите версию из списка", text_color=ERROR)
+        return
+    name = entry["folder_name"]
+    mc = entry.get("mc_version", "")
+    loader = (entry.get("loader") or "vanilla").lower()
+    disp = entry.get("display_name") or mc or name
+
+    # Один интерфейс для всех типов контента: различаются только папка
+    # и способ скачивания.
+    if is_mod:
+        def list_installed():
+            return clodmain.list_mods(name)
+
+        def remove_installed(fn):
+            return clodmain.remove_mod(name, fn)
+
+        def open_folder():
+            return clodmain.open_mods_folder(name)
+        installed_title = "МОИ МОДЫ"
+        folder_text = "📁 Папка модов"
+    else:
+        def list_installed():
+            return clodmain.list_content(name, kind)
+
+        def remove_installed(fn):
+            return clodmain.remove_content(name, kind, fn)
+
+        def open_folder():
+            return clodmain.open_content_folder(name, kind)
+        installed_title = "УСТАНОВЛЕННЫЕ"
+        folder_text = "📁 Папка"
+
+    if host is not None:
+        cwin = host
+        hdr = ctk.CTkFrame(cwin, fg_color="transparent")
+        hdr.pack(fill="x", padx=24, pady=(10, 0))
+    else:
+        sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
+        mw = min(1280, max(1040, sw - 160))
+        mh = min(980, max(700, sh - 100))
+        cwin = _modal(win, f"{ktitle} — {disp}", mw, mh)
+        cwin.resizable(True, True)
+        cwin.minsize(1040, 680)
+        hdr = _header(cwin, kicon, f"{ktitle} (Modrinth)", compact=True)
+    search_btn = _mc_button(hdr, text="Найти", width=100, height=34,
+                            fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                            font=MC_FONT_SMALL)
+    search_btn.pack(side="right")
+    search_entry = _mc_entry(hdr, width=300, height=34,
+                             placeholder_text="Поиск на Modrinth…",
+                             placeholder_text_color=TEXT_MUTED)
+    search_entry.pack(side="right", padx=(8, 0))
+
+    engine = clodmain._get_engine()
+    task_mgr = UITaskManager(engine.event_bus, cwin)
+    busy = {"active": False}
+    img_refs = {}
+    project_cache = {}
+    translate_cache = {}
+    selected_pid = {"v": None}
+
+    status_lbl = ctk.CTkLabel(cwin, text="", font=MC_FONT_SMALL,
+                             text_color=TEXT_SECONDARY, anchor="w")
+    bar = ctk.CTkProgressBar(cwin, height=6, corner_radius=0, progress_color=ACCENT,
+                             mode="determinate", fg_color=STONE_DARK)
+    bar.set(0)
+    bar.pack(side="bottom", fill="x", padx=24, pady=(2, 12))
+    status_lbl.pack(side="bottom", fill="x", padx=24)
+
+    body = ctk.CTkFrame(cwin, fg_color="transparent")
+    body.pack(fill="both", expand=True, padx=24, pady=(8, 6))
+    body.grid_rowconfigure(0, weight=1)
+    body.grid_columnconfigure(0, weight=0, minsize=260)
+    body.grid_columnconfigure(1, weight=1)
+
+    # слева: уже установленное
+    side = ctk.CTkFrame(body, fg_color=BG_INPUT, corner_radius=0,
+                       border_width=1, border_color=STONE_BORDER)
+    side.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
+    side.grid_rowconfigure(2, weight=1)
+    side.grid_columnconfigure(0, weight=1)
+    ctk.CTkLabel(side, text=f"{mc} · {loader}", font=MC_FONT,
+                 text_color=TEXT_PRIMARY, anchor="w").grid(
+        row=0, column=0, sticky="w", padx=10, pady=(10, 2))
+    side_head = ctk.CTkFrame(side, fg_color="transparent")
+    side_head.grid(row=1, column=0, sticky="ew", padx=8, pady=(4, 4))
+    installed_count = ctk.CTkLabel(side_head, text=installed_title,
+                                   font=MC_FONT_SMALL, text_color=TEXT_MUTED)
+    installed_count.pack(side="left")
+    _mc_button(side_head, text=folder_text, width=110, height=26, fg_color=STONE_DARK,
+               hover_color=STONE_LIGHT, text_color=TEXT_SECONDARY, font=MC_FONT_SMALL,
+               command=open_folder).pack(side="right")
+    installed = ctk.CTkScrollableFrame(side, fg_color="transparent",
+                                      scrollbar_button_color=STONE_BORDER,
+                                      scrollbar_button_hover_color=STONE_LIGHT)
+    installed.grid(row=2, column=0, sticky="nsew", padx=4, pady=(0, 4))
+
+    # справа: витрина выбранного + результаты Modrinth
+    main = ctk.CTkFrame(body, fg_color="transparent")
+    main.grid(row=0, column=1, sticky="nsew")
+    main.grid_columnconfigure(0, weight=1)
+    main.grid_rowconfigure(1, weight=1)
+
+    hero = ctk.CTkFrame(main, fg_color=BG_INPUT, corner_radius=0,
+                       border_width=1, border_color=STONE_BORDER)
+    hero.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+
+    right = ctk.CTkFrame(main, fg_color=BG_INPUT, corner_radius=0,
+                        border_width=1, border_color=STONE_BORDER)
+    right.grid(row=1, column=0, sticky="nsew")
+    right.grid_rowconfigure(1, weight=1)
+    right.grid_columnconfigure(0, weight=1)
+    ctk.CTkLabel(right, text="РЕЗУЛЬТАТЫ", font=MC_FONT_SMALL,
+                 text_color=TEXT_MUTED).grid(row=0, column=0, sticky="w", padx=8, pady=(8, 4))
+    results = ctk.CTkScrollableFrame(right, fg_color="transparent",
+                                    scrollbar_button_color=STONE_BORDER,
+                                    scrollbar_button_hover_color=STONE_LIGHT)
+    results.grid(row=1, column=0, sticky="nsew", padx=4, pady=(0, 4))
+
+    PER_PAGE = 20
+    feed = {"offset": 0, "items": [], "loading": False, "done": False,
+            "query": "", "index": "downloads", "gen": 0, "foot": None}
+    result_btns = {}
+    installed_ids = {"v": set()}
+
+    def refresh_installed():
+        if not cwin.winfo_exists():
+            return
+        for w in installed.winfo_children():
+            w.destroy()
+        items = list_installed()
+        installed_ids["v"] = {m.get("project_id") for m in items if m.get("project_id")}
+        installed_count.configure(text=f"{installed_title} ({len(items)})" if items
+                                  else installed_title)
+        if not items:
+            ctk.CTkLabel(installed, text="Пока ничего нет.", font=MC_FONT_SMALL,
+                         text_color=TEXT_MUTED, justify="left").pack(anchor="w", padx=6, pady=8)
+            return
+        for m in items:
+            row = ctk.CTkFrame(installed, fg_color=BG_CARD, corner_radius=0,
+                               border_width=1, border_color=STONE_BORDER)
+            row.pack(fill="x", padx=2, pady=3)
+            txt = m["filename"]
+            if m.get("version_number"):
+                txt += f"\n{m['version_number']}"
+            lbl = ctk.CTkLabel(row, text=txt, font=MC_FONT_SMALL, text_color=TEXT_PRIMARY,
+                               anchor="w", justify="left", wraplength=170)
+            lbl.pack(side="left", padx=8, pady=5, fill="x", expand=True)
+            if m.get("project_id"):
+                hit = {"project_id": m["project_id"],
+                       "title": m.get("name") or m["filename"]}
+                for w in (row, lbl):
+                    w.bind("<Button-1>", lambda e, h=hit: select_item(h))
+                    try:
+                        w.configure(cursor="hand2")
+                    except Exception:
+                        pass
+            _mc_button(row, text="✕", width=28, height=24, fg_color=DANGER,
+                       hover_color=DANGER_HOVER, font=MC_FONT_SMALL,
+                       command=lambda fn=m["filename"]: [remove_installed(fn),
+                                                         refresh_installed()]
+                       ).pack(side="right", padx=6, pady=4)
+        _wheel(installed)
+
+    # ---------- витрина выбранного пака ----------
+
+    def _swap_hero(new):
+        old = [w for w in hero.winfo_children() if w is not new]
+        hero.grid_columnconfigure(0, weight=1)
+        hero.grid_rowconfigure(0, weight=1)
+        new.grid(row=0, column=0, sticky="nsew")
+        hero.update_idletasks()
+        for w in old:
+            w.destroy()
+
+    def render_hero_placeholder(text):
+        content = ctk.CTkFrame(hero, fg_color="transparent")
+        ctk.CTkLabel(content, text=kicon, font=("Consolas", 36, "bold")).pack(pady=(30, 4))
+        ctk.CTkLabel(content, text=text, font=MC_FONT_SMALL, text_color=TEXT_MUTED).pack(pady=(0, 20))
+        _swap_hero(content)
+
+    def render_hero(hit, proj=None):
+        content = ctk.CTkFrame(hero, fg_color="transparent")
+        pid = hit.get("project_id") or hit.get("slug")
+        data = proj or hit
+        title = data.get("title") or hit.get("title") or pid
+        desc = _short(data.get("description") or hit.get("description") or "", 74)
+        cats = data.get("categories") or hit.get("categories") or []
+        dl = data.get("downloads") or hit.get("downloads") or 0
+        gallery = (proj or {}).get("gallery") or []
+        img_url = None
+        if gallery:
+            g0 = gallery[0]
+            img_url = g0.get("raw_url") or g0.get("url")
+        if not img_url:
+            img_url = hit.get("icon_url")
+
+        content.grid_columnconfigure(0, weight=0)
+        content.grid_columnconfigure(1, weight=1)
+        content.grid_rowconfigure(0, weight=1)
+
+        img_col = ctk.CTkFrame(content, fg_color="transparent", width=400, height=255)
+        img_col.grid(row=0, column=0, padx=(10, 14), pady=8, sticky="n")
+        img_col.grid_propagate(False)
+        img_lbl = ctk.CTkLabel(img_col, text="", width=400, height=225)
+        img_lbl.pack()
+        _load_remote_image(img_url, (400, 225), img_lbl, cwin, img_refs,
+                           f"hero:res:{pid}", cover=bool(gallery),
+                           contain=not gallery, max_upscale=2 if not gallery else None)
+        if gallery:
+            hint_text = f"🖼 Все картинки ({len(gallery)})"
+            hint_color = ACCENT
+            hint_cmd = lambda: _open_gallery(cwin, title, gallery)
+        else:
+            hint_text = "🖼 Скриншотов нет"
+            hint_color = TEXT_MUTED
+            hint_cmd = None
+        hint = ctk.CTkButton(img_col, text=hint_text,
+                             font=MC_FONT_SMALL, text_color=hint_color,
+                             fg_color="transparent", hover_color=BG_CARD,
+                             border_width=0, corner_radius=0,
+                             height=24, width=200, command=hint_cmd,
+                             state="normal" if gallery else "disabled")
+        hint.pack(pady=(2, 0))
+        if gallery:
+            img_lbl.configure(cursor="hand2")
+            img_lbl.bind("<Button-1>", lambda e: _open_gallery(cwin, title, gallery))
+
+        info = ctk.CTkFrame(content, fg_color="transparent")
+        info.grid(row=0, column=1, sticky="nsew", padx=(0, 12), pady=8)
+        title_lbl = ctk.CTkLabel(info, text=_short(title, 60), height=44,
+                                 font=("Consolas", 17, "bold"),
+                                 text_color=TEXT_PRIMARY, anchor="w", justify="left",
+                                 wraplength=380)
+        title_lbl.pack(anchor="w", fill="x")
+
+        def _fit_text(event):
+            title_lbl.configure(wraplength=max(220, event.width - 8))
+        info.bind("<Configure>", _fit_text)
+        meta = f"⬇ {_fmt_downloads(dl)}"
+        if cats:
+            meta += "  ·  " + ", ".join(map(str, cats[:4]))
+        ctk.CTkLabel(info, text=meta, font=MC_FONT_SMALL, text_color=TEXT_MUTED,
+                     anchor="w").pack(anchor="w", pady=(0, 6))
+
+        acts = ctk.CTkFrame(info, fg_color="transparent")
+        acts.pack(fill="x", pady=(0, 6))
+        _mc_button(acts, text="⬇ Скачать", width=140, height=34, fg_color=ACCENT,
+                   hover_color=ACCENT_HOVER, font=MC_FONT_SMALL,
+                   command=lambda h=hit: start_download(h)).pack(side="left", padx=(0, 8))
+        page_kind = {"mod": "mod", "shader": "shader"}.get(kind, "resourcepack")
+        page = f"https://modrinth.com/{page_kind}/{data.get('slug') or hit.get('slug') or pid}"
+        _mc_button(acts, text="Открыть на Modrinth", width=170, height=34,
+                   fg_color=STONE_DARK, hover_color=STONE_LIGHT, text_color=TEXT_SECONDARY,
+                   font=MC_FONT_SMALL, command=lambda u=page: webbrowser.open(u)).pack(side="left")
+
+        body_text = (_strip_md((proj or {}).get("body") or "") or desc)[:6000]
+        _description_block(info, body_text, pid, cwin, status_lbl,
+                            translate_cache, selected_pid,
+                            height=160, font_size=13).pack(fill="both", expand=True)
+        _swap_hero(content)
+        for k in list(img_refs):
+            if k.startswith("hero:res:") and k != f"hero:res:{pid}":
+                img_refs.pop(k, None)
+
+    def select_item(hit):
+        pid = hit.get("project_id") or hit.get("slug")
+        if not pid:
+            return
+        selected_pid["v"] = pid
+        highlight(pid)
+        cached = project_cache.get(pid)
+        render_hero(hit, cached)
+        if cached:
+            return
+
+        def worker():
+            try:
+                p = clodmain.modrinth_project(pid)
+                project_cache[pid] = p
+                if selected_pid["v"] == pid:
+                    cwin.after(0, lambda: render_hero(hit, p))
+            except Exception:
+                pass
+        threading.Thread(target=worker, daemon=True).start()
+
+    def on_progress(current, total, status_text):
+        bar.set(min(current / total, 1.0) if total else 0)
+        status_lbl.configure(text=status_text, text_color=TEXT_SECONDARY)
+
+    def on_finished(success, message):
+        busy["active"] = False
+        if not cwin.winfo_exists():
+            return
+        if success:
+            status_lbl.configure(text=message, text_color=SUCCESS)
+            refresh_installed()
+            for pid, b in result_btns.items():
+                if pid in installed_ids["v"]:
+                    try:
+                        b.configure(text="✓", fg_color=STONE_DARK,
+                                    hover_color=STONE_DARK, state="disabled")
+                    except Exception:
+                        pass
+        else:
+            status_lbl.configure(text=f"Ошибка: {message}", text_color=ERROR)
+        bar.set(1 if success else 0)
+
+    def start_download(hit):
+        if busy["active"] or not cwin.winfo_exists():
+            return
+        pid = hit.get("project_id") or hit.get("slug")
+        if not pid:
+            return
+        busy["active"] = True
+        task_id = f"ui:{kind}:{name}:{uuid.uuid4().hex[:6]}"
+        task_mgr.start_task(task_id, on_progress, on_finished)
+        bar.set(0)
+        status_lbl.configure(text="Качаю…", text_color=TEXT_SECONDARY)
+
+        def worker():
+            try:
+                if is_mod:
+                    clodmain.download_modrinth(name, pid, loader=loader,
+                                               mc=mc, task_id=task_id)
+                else:
+                    clodmain.download_modrinth_content(name, pid, kind, mc=mc or None,
+                                                       task_id=task_id)
+            except Exception as e:
+                engine.event_bus.emit("task_finished", task_id=task_id,
+                                      success=False, message=str(e))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _footer(text=None):
+        if feed["foot"] is not None:
+            try:
+                feed["foot"].destroy()
+            except Exception:
+                pass
+            feed["foot"] = None
+        if text:
+            lbl = ctk.CTkLabel(results, text=text, font=MC_FONT_SMALL,
+                               text_color=TEXT_MUTED, anchor="w")
+            lbl.pack(fill="x", padx=6, pady=6)
+            feed["foot"] = lbl
+
+    def _maybe_load():
+        if not cwin.winfo_exists() or feed["loading"] or feed["done"]:
+            return
+        try:
+            _first, last = results._parent_canvas.yview()
+        except Exception:
+            return
+        if last >= 0.995:
+            _load_more()
+
+    def highlight(pid):
+        for row in results.winfo_children():
+            try:
+                row.configure(border_color=ACCENT if getattr(row, "_pid", None) == pid
+                              else STONE_BORDER)
+            except Exception:
+                pass
+
+    def _add(hits):
+        _footer(None)
+        start = feed["offset"]
+        if not hits:
+            feed["done"] = True
+            if not feed["items"]:
+                ctk.CTkLabel(results, text=f"Ничего не найдено · {mc} · Modrinth",
+                             font=MC_FONT_SMALL, text_color=TEXT_MUTED,
+                             wraplength=500, justify="left").pack(anchor="w", padx=6, pady=10)
+            return
+        for i, h in enumerate(hits):
+            pid = h.get("project_id") or h.get("slug")
+            row = ctk.CTkFrame(results, fg_color=BG_CARD, corner_radius=0,
+                               border_width=1, border_color=STONE_BORDER)
+            row.pack(fill="x", padx=2, pady=3)
+            row._pid = pid
+            icon = ctk.CTkLabel(row, text="", width=30, height=30)
+            icon.pack(side="left", padx=(6, 6), pady=6)
+            _load_remote_image(h.get("icon_url"), (30, 30), icon, cwin, img_refs,
+                               f"row:res:{start + i}")
+            box = ctk.CTkFrame(row, fg_color="transparent")
+            box.pack(side="left", fill="x", expand=True, pady=5)
+            title_lbl = ctk.CTkLabel(box, text=_short(h.get("title") or h.get("slug") or pid, 44),
+                                    font=MC_FONT_SMALL, text_color=TEXT_PRIMARY,
+                                    anchor="w")
+            title_lbl.pack(anchor="w")
+            dl_lbl = ctk.CTkLabel(box, text=f"⬇ {_fmt_downloads(h.get('downloads'))}",
+                                 font=MC_FONT_SMALL, text_color=TEXT_MUTED,
+                                 anchor="w")
+            dl_lbl.pack(anchor="w")
+            btn = _mc_button(row, text="⬇", width=48, height=28, fg_color=ACCENT,
+                             hover_color=ACCENT_HOVER, font=MC_FONT_SMALL,
+                             command=lambda h=h: start_download(h))
+            btn.pack(side="right", padx=6)
+            if pid:
+                result_btns[pid] = btn
+                if pid in installed_ids["v"]:
+                    btn.configure(text="✓", fg_color=STONE_DARK,
+                                  hover_color=STONE_DARK, state="disabled")
+            for w in (row, icon, box, title_lbl, dl_lbl):
+                w.bind("<Button-1>", lambda e, h=h: select_item(h))
+        if start == 0 and not selected_pid["v"]:
+            select_item(hits[0])
+        highlight(selected_pid["v"])
+        feed["items"].extend(hits)
+        feed["offset"] += len(hits)
+        if len(hits) < PER_PAGE:
+            feed["done"] = True
+        _wheel(results, on_scroll=_maybe_load)
+        if not feed["done"]:
+            cwin.after(60, _maybe_load)
+
+    def _load_more():
+        if feed["loading"] or feed["done"] or not cwin.winfo_exists():
+            return
+        feed["loading"] = True
+        gen = feed["gen"]
+        q, index, offset = feed["query"], feed["index"], feed["offset"]
+        _footer("Загрузка…")
+
+        def worker():
+            err = None
+            try:
+                mod_loader = loader if is_mod and loader in getattr(
+                    clodmain, "MOD_LOADERS", ()) else None
+                hits = clodmain.search_mods_modrinth(
+                    q, loader=mod_loader, mc=mc or None,
+                    limit=PER_PAGE, offset=offset, index=index,
+                    project_type=kind)
+            except Exception as e:
+                hits, err = [], str(e)
+
+            def apply():
+                if not cwin.winfo_exists() or feed["gen"] != gen:
+                    return
+                feed["loading"] = False
+                if err:
+                    feed["done"] = True
+                    _footer(f"Ошибка загрузки: {_short(err, 50)}")
+                    return
+                _add(hits)
+            cwin.after(0, apply)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _reset():
+        feed["gen"] += 1
+        feed["query"] = search_entry.get().strip()
+        feed["index"] = "relevance" if feed["query"] else "downloads"
+        feed["offset"] = 0
+        feed["items"] = []
+        feed["loading"] = False
+        feed["done"] = False
+        result_btns.clear()
+        selected_pid["v"] = None
+        _footer(None)
+        for w in results.winfo_children():
+            w.destroy()
+        for k in list(img_refs):
+            if k.startswith("row:res:"):
+                img_refs.pop(k, None)
+        render_hero_placeholder("Выберите пак из списка…")
+        _load_more()
+
+    search_btn.configure(command=_reset)
+    search_entry.bind("<Return>", lambda e: _reset())
+
+    def _watch():
+        if not cwin.winfo_exists():
+            return
+        _maybe_load()
+        cwin.after(350, _watch)
+
+    def on_close():
+        task_mgr.cleanup()
+        cwin.destroy()
+    if host is None:
+        cwin.protocol("WM_DELETE_WINDOW", on_close)
+    else:
+        # Хаб вызовет это при своём закрытии, чтобы отписать вкладку от EventBus.
+        cleanup_hook = task_mgr.cleanup
+
+    refresh_installed()
+    _reset()
+    cwin.after(400, _watch)
+    if host is not None:
+        return cleanup_hook
+
+
+# ---------- общий интерфейс контента ----------
+
+CONTENT_TABS = (("mod", "🧩 Моды"), ("resourcepack", "🎨 Ресурспаки"),
+                ("shader", "✨ Шейдеры"), ("modpack", "📦 Модпаки"))
+
+
+def open_content_hub(entry=None):
+    """Одно окно для модов, ресурспаков, шейдеров и сборок лаунчера."""
+    entry = entry if entry is not None else selected_entry["data"]
+    sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
+    mw = min(1280, max(1040, sw - 160))
+    mh = min(980, max(700, sh - 100))
+    hwin = _modal(win, "Контент", mw, mh)
+    hwin.resizable(True, True)
+    hwin.minsize(1040, 680)
+    _header(hwin, "🧩", "Контент")
+
+    tabbar = ctk.CTkFrame(hwin, fg_color="transparent")
+    tabbar.pack(fill="x", padx=24, pady=(0, 8))
+    body = ctk.CTkFrame(hwin, fg_color="transparent")
+    body.pack(fill="both", expand=True)
+    body.grid_rowconfigure(0, weight=1)
+    body.grid_columnconfigure(0, weight=1)
+
+    frames, btns, cleanups = {}, {}, {}
+    active = {"v": None}
+
+    def show(kind):
+        if active["v"] == kind:
+            return
+        active["v"] = kind
+        for k, b in btns.items():
+            b.configure(fg_color=ACCENT if k == kind else STONE_DARK,
+                        hover_color=ACCENT_HOVER if k == kind else STONE_LIGHT)
+        f = frames.get(kind)
+        if f is None:
+            f = ctk.CTkFrame(body, fg_color="transparent")
+            f.grid(row=0, column=0, sticky="nsew")
+            frames[kind] = f
+            if kind == "modpack":
+                cleanups[kind] = open_build_downloader(host=f)
+            elif entry is None:
+                ctk.CTkLabel(f, text="Сначала выберите версию в списке слева.",
+                             font=MC_FONT, text_color=TEXT_MUTED).pack(pady=60)
+            else:
+                cleanups[kind] = open_content_browser(kind, host=f, entry=entry)
+        f.tkraise()
+
+    def close_hub():
+        for fn in cleanups.values():
+            try:
+                if callable(fn):
+                    fn()
+            except Exception:
+                pass
+        hwin.destroy()
+    hwin.protocol("WM_DELETE_WINDOW", close_hub)
+
+    for kind, text in CONTENT_TABS:
+        b = _mc_button(tabbar, text=text, width=170, height=34,
+                       fg_color=STONE_DARK, hover_color=STONE_LIGHT,
+                       text_color=TEXT_PRIMARY, font=MC_FONT_SMALL,
+                       command=lambda k=kind: show(k))
+        b.pack(side="left", padx=(0, 8))
+        btns[kind] = b
+    show("mod" if entry else "modpack")
 
 
 # ---------- header ----------
@@ -2208,7 +2210,8 @@ ctk.CTkButton(header, command=prof, image=_player_img, text="" if _player_img el
               fg_color=BG_CARD, border_width=2, border_color=STONE_BORDER,
               hover_color=BG_CARD_HOVER).pack(side="right", padx=6)
 
-_mc_button(header, text="⚙ Дополнительно", command=open_advanced,
+_mc_button(header, text="🧩 Контент",
+           command=lambda: open_content_hub(selected_entry["data"]),
            width=150, height=40, fg_color=BG_CARD, hover_color=BG_CARD_HOVER,
            text_color=TEXT_SECONDARY, font=MC_FONT_SMALL, border_color=STONE_BORDER).pack(side="right", padx=6)
 
@@ -2329,7 +2332,6 @@ def _check_update_bg():
 
 
 clodmain.cleanup_update_leftovers()
-# Идея 3: проверка обновления — по требованию из «Дополнительно», не на старте.
-# `_check_update_bg` оставлен и вызывается вручную.
+# Проверка обновления — по требованию из профиля, не на старте.
 
 win.mainloop()

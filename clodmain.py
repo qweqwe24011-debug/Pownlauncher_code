@@ -841,43 +841,104 @@ class InstallationManager:
         return os.path.isdir(vd) and len(os.listdir(vd)) > 0
 
     def _mll_callback_adapter(self, task_id: str | None, plan: list | None = None):
-        """Тонкий адаптер: callback minecraft-launcher-lib -> EventBus.
+        """Адаптер callback minecraft-launcher-lib -> EventBus.
 
-        Одна честная полоса по текущему этапу + слово этапа. Никаких весов,
-        запоминания «пола» или подстрок «Этап X/N». `plan` — список
-        (ключ, название[, вес]); вес игнорируется. Немонотонность
-        внутри этапа сглаживается на стороне UI.
+        Все этапы и внутренние фазы складываются в одну монотонную полосу
+        0..100 по весам `plan` (ключ, название[, вес]). Поэтому полоса больше
+        не доходит до 100% на каждом этапе и не начинает заново.
         """
         if task_id is None:
             return {"setStatus": lambda t: None,
                     "setProgress": lambda v: None,
                     "setMax": lambda v: None,
                     "beginStage": lambda key, lock=False: None}
-        keys = [p[0] for p in plan] if plan else []
-        names = {p[0]: p[1] for p in plan} if plan else {}
-        st = {"cur": 0, "max": 0, "stage": "Подготовка..."}
+
+        plan = plan or []
+        weights = {p[0]: float(p[2]) if len(p) > 2 else 1.0 for p in plan}
+        names = {p[0]: p[1] for p in plan}
+        total_w = sum(weights.values()) or 1.0
+
+        st = {
+            "key": None,        # текущая группа этапов (java/libs/assets/runtime/loader)
+            "name": "Подготовка…",
+            "floor": 0.0,       # доля (0..1), с которой начинается группа
+            "weight": 0.0,      # доля группы в общей полосе
+            "done": 0.0,        # сумма долей завершённых групп
+            "sub_base": 0.0,    # достигнутая часть внутри группы (0..1)
+            "cur": 0, "max": 0,
+            "last": 0.0,        # последняя отданная доля — полоса только растёт
+            "seen": set(),
+        }
+
+        def within():
+            frac = min(max(st["cur"], 0) / st["max"], 1.0) if st["max"] > 0 else 0.0
+            return st["sub_base"] + (1.0 - st["sub_base"]) * frac
 
         def emit():
+            value = st["floor"] + st["weight"] * within()
+            value = min(max(value, st["last"]), 0.999)
+            st["last"] = value
             self.event_bus.emit(
                 "download_progress", task_id=task_id,
-                current=st["cur"], total=st["max"], status_text=st["stage"]
-            )
+                current=value * 100.0, total=100.0, status_text=st["name"])
+
+        def open_group(key, name=None):
+            if key == st["key"] or key is None:
+                return
+            if st["key"] is not None:
+                st["done"] += st["weight"]
+            if key in st["seen"]:
+                weight = 0.0
+            else:
+                st["seen"].add(key)
+                weight = weights.get(key, 0.0) / total_w
+            st["key"] = key
+            st["floor"] = st["done"]
+            st["weight"] = weight
+            st["sub_base"] = 0.0
+            st["cur"], st["max"] = 0, 0
+            st["name"] = name or names.get(key) or st["name"]
+
+        def group_for(text):
+            # После beginStage("loader") всё относится к установке лоадера.
+            if st["key"] == "loader":
+                return "loader"
+            t = (text or "").lower()
+            if "librar" in t:
+                return "libs"
+            if "asset" in t:
+                return "assets"
+            if "runtime" in t or "java" in t:
+                return "runtime"
+            return st["key"]
 
         def begin_stage(key, lock=False):
-            if key in keys:
-                st["stage"] = names.get(key, key)
-            st["cur"], st["max"] = 0, 0
+            open_group(key, names.get(key))
             emit()
 
         def set_status(text):
+            key = group_for(text)
+            if key is not None:
+                open_group(key)
             emit()
 
         def set_progress(value):
-            st["cur"] = value
+            try:
+                st["cur"] = int(value)
+            except (TypeError, ValueError):
+                st["cur"] = 0
             emit()
 
         def set_max(value):
-            st["max"] = value
+            try:
+                new_max = max(int(value), 0)
+            except (TypeError, ValueError):
+                new_max = 0
+            if st["max"] > 0:
+                # Новая подфаза внутри группы: фиксируем уже достигнутое.
+                st["sub_base"] = within()
+            st["max"] = new_max
+            st["cur"] = 0
             emit()
 
         return {"setStatus": set_status, "setProgress": set_progress,
@@ -941,7 +1002,10 @@ class InstallationManager:
             if not self.fs.check_free_space(self.config.base_dir, 2.0, f"{mc}-{loader}"):
                 raise RuntimeError("Недостаточно свободного места на диске (нужно минимум 2 ГБ)")
             if loader == "vanilla":
-                plan = None
+                plan = [("java", "Java", 5),
+                        ("libs", "Библиотеки Minecraft", 40),
+                        ("assets", "Ресурсы игры", 45),
+                        ("runtime", "Среда Java для игры", 10)]
             else:
                 plan = [("java", "Java", 5),
                         ("libs", "Библиотеки Minecraft", 25),
