@@ -1,3 +1,4 @@
+import glob
 import html
 import importlib
 import io
@@ -329,25 +330,222 @@ main_task_mgr = UITaskManager(_main_engine.event_bus, win)
 
 # ---------- shared actions ----------
 
-def _open_logs():
-    log_path = clodmain.LOG_PATH
-    if os.path.isfile(log_path):
-        if os.name == "nt":
-            os.startfile(log_path)
-        else:
-            import subprocess
-            try:
-                subprocess.Popen(["xdg-open", log_path])
-            except Exception:
-                webbrowser.open(f"file://{log_path}")
+def _fmt_bytes(n) -> str:
+    n = float(n or 0)
+    for unit in ("Б", "КБ", "МБ", "ГБ"):
+        if n < 1024 or unit == "ГБ":
+            return f"{n:.0f} {unit}" if unit == "Б" else f"{n:.1f} {unit}"
+        n /= 1024
+    return f"{n:.1f} ГБ"
+
+
+def _open_path(path):
+    if not path or not os.path.exists(path):
+        bottom_status.configure(text="Файл не найден", text_color=WARNING)
+        return
+    if os.name == "nt":
+        os.startfile(path)  # type: ignore[attr-defined]
     else:
-        bottom_status.configure(text="Лог-файл еще не создан", text_color=WARNING)
+        import subprocess
+        try:
+            subprocess.Popen(["xdg-open", path])
+        except Exception:
+            webbrowser.open(f"file://{path}")
+
+
+def _open_logs():
+    _open_path(clodmain.LOG_PATH)
+
+
+def _read_tail(path, max_chars=300_000) -> str:
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            data = f.read()
+        return data[-max_chars:] if len(data) > max_chars else data
+    except Exception as e:
+        return f"Не удалось прочитать файл:\n{path}\n{e}"
+
+
+def _instance_reports(instance):
+    """Crash-report и latest.log выбранной версии (или всех версий)."""
+    if instance:
+        roots = [clodmain.custom_dir(instance)]
+    else:
+        base = clodmain.custom_dir("")
+        roots = [os.path.join(base, n) for n in sorted(os.listdir(base))] \
+            if os.path.isdir(base) else []
+    out = []
+    for root in roots:
+        for sub in ("crash-reports", "logs"):
+            folder = os.path.join(root, sub)
+            if not os.path.isdir(folder):
+                continue
+            for fn in sorted(os.listdir(folder), reverse=True):
+                p = os.path.join(folder, fn)
+                if os.path.isfile(p) and fn.endswith((".txt", ".log")):
+                    out.append(p)
+    return out[:40]
+
+
+def open_logs_viewer():
+    """Просмотр лога лаунчера, latest.log и crash-report внутри лаунчера."""
+    entry = selected_entry["data"]
+    inst = entry["folder_name"] if entry else None
+    lwin = _modal(win, "Логи и краши", 1000, 720)
+    _header(lwin, "📜", "Логи и краши")
+    current = {"path": None, "label": ""}
+
+    body = ctk.CTkFrame(lwin, fg_color="transparent")
+    body.pack(fill="both", expand=True, padx=24, pady=(0, 16))
+    left = ctk.CTkScrollableFrame(body, fg_color=BG_INPUT, width=280,
+                                 scrollbar_button_color=STONE_BORDER,
+                                 scrollbar_button_hover_color=STONE_LIGHT)
+    left.pack(side="left", fill="y", padx=(0, 12))
+    right = ctk.CTkFrame(body, fg_color="transparent")
+    right.pack(side="left", fill="both", expand=True)
+
+    top = ctk.CTkFrame(right, fg_color="transparent")
+    top.pack(fill="x", pady=(0, 6))
+    title_lbl = ctk.CTkLabel(top, text="Выберите файл слева",
+                            font=MC_FONT_SMALL, text_color=TEXT_MUTED, anchor="w")
+    title_lbl.pack(side="left", fill="x", expand=True)
+    _mc_button(top, text="🔄", width=40, height=28, fg_color=STONE_DARK,
+               hover_color=STONE_LIGHT, text_color=TEXT_SECONDARY,
+               font=MC_FONT_SMALL, command=lambda: rebuild()).pack(side="right")
+    _mc_button(top, text="Открыть файлом", width=140, height=28, fg_color=STONE_DARK,
+               hover_color=STONE_LIGHT, text_color=TEXT_SECONDARY, font=MC_FONT_SMALL,
+               command=lambda: _open_path(current["path"])).pack(side="right", padx=6)
+    tb = ctk.CTkTextbox(right, fg_color=BG_CARD, text_color=TEXT_PRIMARY,
+                       font=("Consolas", 11), wrap="word",
+                       scrollbar_button_color=STONE_BORDER,
+                       scrollbar_button_hover_color=STONE_LIGHT)
+    tb.pack(fill="both", expand=True)
+
+    def load(path, label):
+        current["path"], current["label"] = path, label
+        title_lbl.configure(text=label)
+        tb.configure(state="normal")
+        tb.delete("1.0", "end")
+        tb.insert("1.0", _read_tail(path))
+        tb.configure(state="disabled")
+
+    def files():
+        out = []
+        if os.path.isfile(clodmain.LOG_PATH):
+            out.append(("Лог лаунчера", clodmain.LOG_PATH))
+        for p in _instance_reports(inst):
+            rel = os.path.relpath(p, clodmain.custom_dir(inst) if inst else clodmain.custom_dir(""))
+            out.append((_short(rel, 36), p))
+        return out
+
+    def rebuild():
+        for w in left.winfo_children():
+            w.destroy()
+        items = files()
+        if not items:
+            ctk.CTkLabel(left, text="Логов и крашей нет.", font=MC_FONT_SMALL,
+                         text_color=TEXT_MUTED).pack(padx=6, pady=10)
+            return
+        for label, path in items:
+            _mc_button(left, text=label, width=250, height=28, anchor="w",
+                       fg_color=BG_CARD, hover_color=STONE_LIGHT,
+                       text_color=TEXT_SECONDARY, font=MC_FONT_SMALL,
+                       command=lambda p=path, l=label: load(p, l)).pack(
+                fill="x", padx=2, pady=2)
+        load(items[0][1], items[0][0])
+
+    rebuild()
+
+
+def _cleanup_groups():
+    base = os.path.dirname(clodmain.LOG_PATH)
+    groups = []
+    logs = sorted(glob.glob(os.path.join(base, "pownlauncher.log*")))
+    if logs:
+        groups.append(("Логи лаунчера", logs))
+    vc = os.path.join(base, "versions_cache.json")
+    if os.path.isfile(vc):
+        groups.append(("Кэш списка версий", [vc]))
+    try:
+        mp = clodmain._get_engine().config.manifest_cache_path
+    except Exception:
+        mp = None
+    if mp and os.path.isfile(mp):
+        groups.append(("Кэш манифеста сборок", [mp]))
+    tmps = []
+    root = clodmain.custom_dir("")
+    for dirpath, _dirs, files in os.walk(root):
+        for fn in files:
+            if fn.endswith((".tmp", ".part")):
+                tmps.append(os.path.join(dirpath, fn))
+    if tmps:
+        groups.append(("Недокачанные/временные файлы", tmps))
+    return groups
+
+
+def open_cleanup():
+    """Удаление логов, кэшей и недокачанных файлов."""
+    cwin = _modal(win, "Очистка", 680, 600)
+    _header(cwin, "🧹", "Очистка")
+    rows = []
+
+    bottom = ctk.CTkFrame(cwin, fg_color="transparent")
+    bottom.pack(side="bottom", fill="x", padx=24, pady=(4, 14))
+    status = ctk.CTkLabel(bottom, text="", font=MC_FONT_SMALL,
+                         text_color=TEXT_MUTED, anchor="w")
+    status.pack(side="left", fill="x", expand=True)
+    box = ctk.CTkScrollableFrame(cwin, fg_color="transparent",
+                                scrollbar_button_color=STONE_BORDER,
+                                scrollbar_button_hover_color=STONE_LIGHT)
+    box.pack(fill="both", expand=True, padx=20, pady=(0, 8))
+
+    def clean():
+        freed = 0
+        for var, paths in rows:
+            if not var.get():
+                continue
+            for p in paths:
+                try:
+                    size = os.path.getsize(p) if os.path.isfile(p) else 0
+                    os.remove(p)
+                    freed += size
+                except OSError:
+                    pass
+        refresh()
+        status.configure(text=f"Освобождено: {_fmt_bytes(freed)}", text_color=SUCCESS)
+
+    def refresh():
+        for w in box.winfo_children():
+            w.destroy()
+        rows.clear()
+        groups = _cleanup_groups()
+        if not groups:
+            ctk.CTkLabel(box, text="Нечего чистить.", font=MC_FONT_SMALL,
+                         text_color=TEXT_MUTED).pack(pady=30)
+            return
+        for label, paths in groups:
+            size = sum(os.path.getsize(p) for p in paths if os.path.isfile(p))
+            var = ctk.BooleanVar(value=True)
+            ctk.CTkCheckBox(box, text=f"{label} · {len(paths)} шт · {_fmt_bytes(size)}",
+                            variable=var, font=MC_FONT_SMALL, text_color=TEXT_PRIMARY,
+                            fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                            checkbox_width=18, checkbox_height=18, corner_radius=0,
+                            border_width=2).pack(anchor="w", padx=6, pady=5)
+            rows.append((var, paths))
+
+    _mc_button(bottom, text="Очистить выбранное", width=200, height=36,
+               fg_color=DANGER, hover_color=DANGER_HOVER, font=MC_FONT_SMALL,
+               command=clean).pack(side="right")
+    _mc_button(bottom, text="🔄 Обновить", width=130, height=36, fg_color=STONE_DARK,
+               hover_color=STONE_LIGHT, text_color=TEXT_SECONDARY,
+               font=MC_FONT_SMALL, command=lambda: refresh()).pack(side="right", padx=8)
+    refresh()
 
 
 # ---------- profile ----------
 
 def prof():
-    prwin = _modal(win, "Профиль", 380, 490)
+    prwin = _modal(win, "Профиль", 380, 550)
     h = ctk.CTkFrame(prwin, fg_color="transparent", height=60)
     h.pack(fill="x", padx=24, pady=(20, 0))
     if _player_img:
@@ -379,7 +577,10 @@ def prof():
     ram_slider.pack(side="left", fill="x", expand=True, padx=8)
     ctk.CTkLabel(ram_row, text=str(ram_max), font=MC_FONT_SMALL, text_color=TEXT_MUTED, width=24).pack(side="left")
 
-    _mc_button(prwin, text="📄 Открыть логи", command=_open_logs, width=320, height=36,
+    _mc_button(prwin, text="📜 Логи и краши", command=open_logs_viewer, width=320, height=36,
+               fg_color=STONE_DARK, hover_color=STONE_LIGHT, text_color=TEXT_SECONDARY,
+               font=MC_FONT_SMALL).pack(pady=(8, 0))
+    _mc_button(prwin, text="🧹 Очистка", command=open_cleanup, width=320, height=36,
                fg_color=STONE_DARK, hover_color=STONE_LIGHT, text_color=TEXT_SECONDARY,
                font=MC_FONT_SMALL).pack(pady=(8, 0))
     _mc_button(prwin, text="🔄 Проверить обновление", command=_check_update_bg,
@@ -1617,17 +1818,22 @@ def play_selected():
     threading.Thread(target=worker, daemon=True).start()
 
 
-# ---------- ресурспаки / шейдеры (Modrinth) ----------
+# ---------- контент (Modrinth) ----------
 
-CONTENT_TITLES = {"mod": "Моды", "resourcepack": "Ресурспаки", "shader": "Шейдеры"}
-CONTENT_ICONS = {"mod": "🧩", "resourcepack": "🎨", "shader": "✨"}
+CONTENT_TITLES = {"mod": "Моды", "resourcepack": "Ресурспаки", "shader": "Шейдеры",
+                  "datapack": "Датапаки", "map": "Карты"}
+CONTENT_ICONS = {"mod": "🧩", "resourcepack": "🎨", "shader": "✨",
+                 "datapack": "📜", "map": "🗺"}
 
 
 def open_content_browser(kind, host=None, entry=None):
-    """Каталог Modrinth (моды/ресурспаки/шейдеры) в общем интерфейсе."""
+    """Каталог Modrinth (моды/паки/датапаки/карты) в общем интерфейсе."""
     ktitle = CONTENT_TITLES.get(kind, kind)
     kicon = CONTENT_ICONS.get(kind, "📦")
     is_mod = kind == "mod"
+    is_map = kind == "map"
+    # Карта-датапак хранится как датапак; карты-сборки ставятся отдельно.
+    store_kind = "datapack" if is_map else kind
     entry = entry if entry is not None else selected_entry["data"]
     if not entry:
         bottom_status.configure(text="Сначала выберите версию из списка", text_color=ERROR)
@@ -1636,6 +1842,7 @@ def open_content_browser(kind, host=None, entry=None):
     mc = entry.get("mc_version", "")
     loader = (entry.get("loader") or "vanilla").lower()
     disp = entry.get("display_name") or mc or name
+    map_type = {"v": "datapack"}
 
     # Один интерфейс для всех типов контента: различаются только папка
     # и способ скачивания.
@@ -1652,13 +1859,13 @@ def open_content_browser(kind, host=None, entry=None):
         folder_text = "📁 Папка модов"
     else:
         def list_installed():
-            return clodmain.list_content(name, kind)
+            return clodmain.list_content(name, store_kind)
 
         def remove_installed(fn):
-            return clodmain.remove_content(name, kind, fn)
+            return clodmain.remove_content(name, store_kind, fn)
 
         def open_folder():
-            return clodmain.open_content_folder(name, kind)
+            return clodmain.open_content_folder(name, store_kind)
         installed_title = "УСТАНОВЛЕННЫЕ"
         folder_text = "📁 Папка"
 
@@ -1683,21 +1890,53 @@ def open_content_browser(kind, host=None, entry=None):
                              placeholder_text_color=TEXT_MUTED)
     search_entry.pack(side="right", padx=(8, 0))
 
+    if is_map:
+        # У Modrinth нет типа «карта»: карты живут как датапаки или сборки.
+        map_row = ctk.CTkFrame(cwin, fg_color="transparent")
+        map_row.pack(fill="x", padx=24, pady=(6, 0))
+        map_btns = {}
+
+        def set_map_type(t):
+            if map_type["v"] == t:
+                return
+            map_type["v"] = t
+            for k, b in map_btns.items():
+                b.configure(fg_color=ACCENT if k == t else STONE_DARK,
+                            hover_color=ACCENT_HOVER if k == t else STONE_LIGHT)
+            _reset()
+
+        for t, label in (("datapack", "📜 Датапак-карты"), ("modpack", "📦 Сборки-карты")):
+            b = _mc_button(map_row, text=label, width=170, height=30,
+                           fg_color=ACCENT if t == "datapack" else STONE_DARK,
+                           hover_color=ACCENT_HOVER if t == "datapack" else STONE_LIGHT,
+                           text_color=TEXT_PRIMARY, font=MC_FONT_SMALL,
+                           command=lambda t=t: set_map_type(t))
+            b.pack(side="left", padx=(0, 8))
+            map_btns[t] = b
+        search_entry.insert(0, "map")
+
     engine = clodmain._get_engine()
     task_mgr = UITaskManager(engine.event_bus, cwin)
-    busy = {"active": False}
+    busy = {"active": False, "task_id": None}
     img_refs = {}
     project_cache = {}
     translate_cache = {}
     selected_pid = {"v": None}
 
-    status_lbl = ctk.CTkLabel(cwin, text="", font=MC_FONT_SMALL,
+    status_row = ctk.CTkFrame(cwin, fg_color="transparent")
+    status_lbl = ctk.CTkLabel(status_row, text="", font=MC_FONT_SMALL,
                              text_color=TEXT_SECONDARY, anchor="w")
+    cancel_btn = _mc_button(status_row, text="✕ Отмена", width=90, height=24,
+                           fg_color=STONE_DARK, hover_color=STONE_LIGHT,
+                           text_color=TEXT_SECONDARY, font=MC_FONT_SMALL,
+                           state="disabled", command=lambda: cancel_current())
     bar = ctk.CTkProgressBar(cwin, height=6, corner_radius=0, progress_color=ACCENT,
                              mode="determinate", fg_color=STONE_DARK)
     bar.set(0)
     bar.pack(side="bottom", fill="x", padx=24, pady=(2, 12))
-    status_lbl.pack(side="bottom", fill="x", padx=24)
+    status_row.pack(side="bottom", fill="x", padx=24)
+    status_lbl.pack(side="left", fill="x", expand=True)
+    cancel_btn.pack(side="right")
 
     body = ctk.CTkFrame(cwin, fg_color="transparent")
     body.pack(fill="both", expand=True, padx=24, pady=(8, 6))
@@ -1880,7 +2119,11 @@ def open_content_browser(kind, host=None, entry=None):
         _mc_button(acts, text="⬇ Скачать", width=140, height=34, fg_color=ACCENT,
                    hover_color=ACCENT_HOVER, font=MC_FONT_SMALL,
                    command=lambda h=hit: start_download(h)).pack(side="left", padx=(0, 8))
-        page_kind = {"mod": "mod", "shader": "shader"}.get(kind, "resourcepack")
+        if is_map:
+            page_kind = "modpack" if hit.get("project_type") == "modpack" else "datapack"
+        else:
+            page_kind = {"mod": "mod", "shader": "shader",
+                         "datapack": "datapack"}.get(kind, "resourcepack")
         page = f"https://modrinth.com/{page_kind}/{data.get('slug') or hit.get('slug') or pid}"
         _mc_button(acts, text="Открыть на Modrinth", width=170, height=34,
                    fg_color=STONE_DARK, hover_color=STONE_LIGHT, text_color=TEXT_SECONDARY,
@@ -1922,11 +2165,16 @@ def open_content_browser(kind, host=None, entry=None):
 
     def on_finished(success, message):
         busy["active"] = False
+        busy["task_id"] = None
         if not cwin.winfo_exists():
             return
+        cancel_btn.configure(state="disabled")
         if success:
             status_lbl.configure(text=message, text_color=SUCCESS)
             refresh_installed()
+            if is_map:
+                # Карта-сборка ставится как отдельная версия в главном списке.
+                refresh_custom_list()
             for pid, b in result_btns.items():
                 if pid in installed_ids["v"]:
                     try:
@@ -1938,6 +2186,14 @@ def open_content_browser(kind, host=None, entry=None):
             status_lbl.configure(text=f"Ошибка: {message}", text_color=ERROR)
         bar.set(1 if success else 0)
 
+    def cancel_current():
+        tid = busy.get("task_id")
+        if not tid:
+            return
+        if clodmain.cancel_download(tid):
+            cancel_btn.configure(state="disabled")
+            status_lbl.configure(text="Отмена…", text_color=WARNING)
+
     def start_download(hit):
         if busy["active"] or not cwin.winfo_exists():
             return
@@ -1946,18 +2202,24 @@ def open_content_browser(kind, host=None, entry=None):
             return
         busy["active"] = True
         task_id = f"ui:{kind}:{name}:{uuid.uuid4().hex[:6]}"
+        busy["task_id"] = task_id
+        cancel_btn.configure(state="normal")
         task_mgr.start_task(task_id, on_progress, on_finished)
         bar.set(0)
         status_lbl.configure(text="Качаю…", text_color=TEXT_SECONDARY)
+
+        is_modpack_map = is_map and hit.get("project_type") == "modpack"
 
         def worker():
             try:
                 if is_mod:
                     clodmain.download_modrinth(name, pid, loader=loader,
                                                mc=mc, task_id=task_id)
+                elif is_modpack_map:
+                    clodmain.install_modpack_project(pid, task_id=task_id)
                 else:
-                    clodmain.download_modrinth_content(name, pid, kind, mc=mc or None,
-                                                       task_id=task_id)
+                    clodmain.download_modrinth_content(name, pid, store_kind,
+                                                       mc=mc or None, task_id=task_id)
             except Exception as e:
                 engine.event_bus.emit("task_finished", task_id=task_id,
                                       success=False, message=str(e))
@@ -2020,7 +2282,11 @@ def open_content_browser(kind, host=None, entry=None):
                                     font=MC_FONT_SMALL, text_color=TEXT_PRIMARY,
                                     anchor="w")
             title_lbl.pack(anchor="w")
-            dl_lbl = ctk.CTkLabel(box, text=f"⬇ {_fmt_downloads(h.get('downloads'))}",
+            dl_text = f"⬇ {_fmt_downloads(h.get('downloads'))}"
+            if is_map:
+                dl_text += ("  ·  сборка" if h.get("project_type") == "modpack"
+                            else "  ·  датапак")
+            dl_lbl = ctk.CTkLabel(box, text=dl_text,
                                  font=MC_FONT_SMALL, text_color=TEXT_MUTED,
                                  anchor="w")
             dl_lbl.pack(anchor="w")
@@ -2059,10 +2325,11 @@ def open_content_browser(kind, host=None, entry=None):
             try:
                 mod_loader = loader if is_mod and loader in getattr(
                     clodmain, "MOD_LOADERS", ()) else None
+                project_type = map_type["v"] if is_map else kind
                 hits = clodmain.search_mods_modrinth(
                     q, loader=mod_loader, mc=mc or None,
                     limit=PER_PAGE, offset=offset, index=index,
-                    project_type=kind)
+                    project_type=project_type)
             except Exception as e:
                 hits, err = [], str(e)
 
@@ -2125,7 +2392,8 @@ def open_content_browser(kind, host=None, entry=None):
 # ---------- общий интерфейс контента ----------
 
 CONTENT_TABS = (("mod", "🧩 Моды"), ("resourcepack", "🎨 Ресурспаки"),
-                ("shader", "✨ Шейдеры"), ("modpack", "📦 Модпаки"))
+                ("shader", "✨ Шейдеры"), ("datapack", "📜 Датапаки"),
+                ("map", "🗺 Карты"), ("modpack", "📦 Модпаки"))
 
 
 def open_content_hub(entry=None):

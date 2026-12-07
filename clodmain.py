@@ -388,6 +388,10 @@ class FileSystemManager:
 #  DownloadManager
 # ============================================================
 
+class DownloadCancelled(RuntimeError):
+    """Загрузка отменена пользователем; `.tmp` остаётся для докачки."""
+
+
 class DownloadManager:
     """Сетевые запросы, кэш манифестов и версий с потокобезопасностью."""
 
@@ -402,20 +406,59 @@ class DownloadManager:
         self._versions_cache: dict[bool, list[str]] = {}
         self._manifest_lock = threading.Lock()
         self._versions_lock = threading.Lock()
+        self._cancel_events: dict[str, threading.Event] = {}
+        self._cancel_lock = threading.Lock()
+
+    # ---------- отмена / докачка ----------
+
+    def cancel(self, task_id: str | None) -> bool:
+        """Попросить загрузку остановиться; недокачанный `.tmp` сохранится."""
+        if not task_id:
+            return False
+        with self._cancel_lock:
+            ev = self._cancel_events.get(task_id)
+        if ev is None:
+            return False
+        ev.set()
+        return True
+
+    def _cancel_event(self, task_id: str | None):
+        if not task_id:
+            return None
+        with self._cancel_lock:
+            ev = self._cancel_events.get(task_id)
+            if ev is None:
+                ev = threading.Event()
+                self._cancel_events[task_id] = ev
+            return ev
+
+    def _cancel_done(self, task_id: str | None) -> None:
+        if task_id:
+            with self._cancel_lock:
+                self._cancel_events.pop(task_id, None)
 
     def download(self, url: str, dest: str, task_id: str | None = None,
                  max_retries: int = 3,
                  status_text: str = "Downloading...") -> None:
         self.logger.info(f"Downloading {url} -> {dest}")
-        req = urllib.request.Request(
-            url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Pownlauncher"}
-        )
+        cancel_ev = self._cancel_event(task_id)
         for attempt in range(1, max_retries + 1):
             try:
-                downloaded = 0
+                # Докачка: если есть недокачанный файл, просим только хвост.
+                have = os.path.getsize(dest) if os.path.isfile(dest) else 0
+                headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Pownlauncher"}
+                if have:
+                    headers["Range"] = f"bytes={have}-"
+                req = urllib.request.Request(url, headers=headers)
                 last_update = 0
                 with urllib.request.urlopen(req, timeout=120) as resp:
-                    total = int(resp.headers.get("Content-Length", 0))
+                    if have and getattr(resp, "status", 200) == 206:
+                        mode, downloaded = "ab", have
+                        total = have + int(resp.headers.get("Content-Length", 0))
+                    else:
+                        # Сервер не умеет Range — качаем заново.
+                        mode, downloaded, have = "wb", 0, 0
+                        total = int(resp.headers.get("Content-Length", 0))
 
                     def _emit(cur):
                         self.event_bus.emit(
@@ -424,9 +467,11 @@ class DownloadManager:
                             status_text=status_text
                         )
                     if task_id:
-                        _emit(0)
-                    with open(dest, "wb") as f:
+                        _emit(downloaded)
+                    with open(dest, mode) as f:
                         while True:
+                            if cancel_ev is not None and cancel_ev.is_set():
+                                raise DownloadCancelled("Загрузка отменена")
                             chunk = resp.read(262144)
                             if not chunk:
                                 break
@@ -438,9 +483,18 @@ class DownloadManager:
                                 last_update = now
                     if task_id:
                         _emit(downloaded)
+                self._cancel_done(task_id)
                 self.logger.info(f"Download complete: {dest} ({downloaded} bytes)")
                 return
+            except DownloadCancelled:
+                self._cancel_done(task_id)
+                self.logger.info(f"Download cancelled: {url}")
+                raise
             except urllib.error.HTTPError as e:
+                if e.code == 416 and os.path.isfile(dest):
+                    # .tmp уже полный/битый — начинаем заново.
+                    self.fs.safe_remove(dest)
+                    continue
                 if e.code in (404, 403, 410):
                     self.logger.error(f"Download failed (HTTP {e.code}): {url}")
                     raise RuntimeError(f"Файл не найден (HTTP {e.code}): {url}")
@@ -1500,6 +1554,12 @@ class ModManager:
             if not zipfile.is_zipfile(tmp):
                 raise RuntimeError("Скачанный файл не является `.jar`/ZIP — файл удалён")
             os.replace(tmp, dest)
+        except DownloadCancelled:
+            # .tmp оставляем: повторная загрузка продолжит с этого места.
+            if task_id:
+                self.event_bus.emit("task_finished", task_id=task_id,
+                                    success=False, message="Загрузка отменена")
+            raise
         except Exception as e:
             self.fs.safe_remove(tmp)
             self.logger.error(f"Mod download failed: {e}")
@@ -1514,6 +1574,7 @@ class ModManager:
             if source_meta.get("hashes"):
                 entry["hashes"] = source_meta["hashes"]
         meta[fname] = entry
+        self._drop_old_versions(mods, meta, entry.get("project_id"), fname)
         self._save_meta(instance, meta)
         if task_id:
             self.event_bus.emit("download_progress", task_id=task_id, current=1, total=1, status_text="Готово")
@@ -1521,9 +1582,91 @@ class ModManager:
         self.logger.info(f"Mod installed: {dest}")
         return entry
 
+    def modrinth_version(self, version_id: str) -> dict:
+        """`GET /v2/version/{id}` — один конкретный файл/версия проекта."""
+        vid = urllib.parse.quote(version_id, safe="")
+        data = self._fetch_json(MODRINTH_API + f"/version/{vid}")
+        return data if isinstance(data, dict) else {}
+
+    def _installed_project(self, instance: str, kind: str, project_id) -> bool:
+        """Уже стоит ли проект этого типа (по метаданным установленного)."""
+        if not project_id:
+            return False
+        if kind == "mod":
+            meta = self._load_meta(instance)
+        else:
+            meta = self.fs.json_read(
+                os.path.join(self.content_dir(instance, kind), ".content_meta.json")) or {}
+        return any((m or {}).get("project_id") == project_id for m in meta.values())
+
+    def _drop_old_versions(self, folder: str, meta: dict, project_id, keep: str) -> None:
+        """Убрать другие версии того же проекта, чтобы не было дублей модов."""
+        if not project_id:
+            return
+        for fn in [f for f, m in meta.items()
+                   if f != keep and (m or {}).get("project_id") == project_id]:
+            meta.pop(fn, None)
+            try:
+                os.remove(os.path.join(folder, fn))
+            except OSError:
+                pass
+
+    def _install_required_deps(self, instance: str, version: dict, kind: str,
+                               loader: str | None, mc: str | None,
+                               seen: set, depth: int) -> None:
+        """Поставить обязательные зависимости версии (рекурсивно, без циклов)."""
+        if depth >= 6:
+            return
+        deps = [d for d in (version.get("dependencies") or [])
+                if d.get("dependency_type") == "required"]
+        for dep in deps:
+            key = dep.get("version_id") or dep.get("project_id")
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            try:
+                if dep.get("version_id"):
+                    dv = self.modrinth_version(dep["version_id"])
+                    if self._installed_project(instance, kind, dv.get("project_id")):
+                        continue
+                    if kind == "mod":
+                        f = self._pick_jar(dv)
+                        if f:
+                            hashes = f.get("hashes", {}) or {}
+                            self.download_mod_jar(
+                                instance, url=f["url"], filename=f.get("filename"),
+                                sha512=hashes.get("sha512"), sha1=hashes.get("sha1"),
+                                source_meta={"project_id": dv.get("project_id"),
+                                             "version_id": dv.get("id"),
+                                             "version_number": dv.get("version_number"),
+                                             "name": dv.get("name")})
+                    else:
+                        f = self._pick_content_file(dv, prefer_zip=(kind == "datapack"))
+                        if f:
+                            hashes = f.get("hashes", {}) or {}
+                            self.download_content(
+                                instance, kind, url=f["url"], filename=f.get("filename"),
+                                sha512=hashes.get("sha512"), sha1=hashes.get("sha1"),
+                                source_meta={"project_id": dv.get("project_id"),
+                                             "version_id": dv.get("id"),
+                                             "version_number": dv.get("version_number"),
+                                             "name": dv.get("name"), "kind": kind})
+                elif dep.get("project_id"):
+                    if self._installed_project(instance, kind, dep["project_id"]):
+                        continue
+                    if kind == "mod":
+                        self.download_modrinth(instance, dep["project_id"], loader=loader,
+                                               mc=mc, _seen=seen, _depth=depth + 1)
+                    else:
+                        self.download_modrinth_content(instance, dep["project_id"], kind,
+                                                       mc=mc, _seen=seen, _depth=depth + 1)
+            except Exception as e:
+                self.logger.warning(f"Dependency {key} failed: {e}")
+
     def download_modrinth(self, instance: str, project: str, version_id: str | None = None,
                           loader: str | None = None, mc: str | None = None,
-                          task_id: str | None = None) -> dict:
+                          task_id: str | None = None,
+                          _seen: set | None = None, _depth: int = 0) -> dict:
         """Найти подходящую версию мода на Modrinth и скачать `.jar` в `mods/`."""
         loader = self._require_mod_loader(loader or self.instance_loader(instance))
         mc = mc or self.instance_mc(instance)
@@ -1547,6 +1690,18 @@ class ModManager:
         if jar is None:
             raise RuntimeError(f"У версии '{chosen.get('version_number')}' нет `.jar` файла")
         hashes = jar.get("hashes", {}) or {}
+
+        # Сначала обязательные зависимости (тихо, без сброса полосы).
+        seen = _seen if _seen is not None else set()
+        seen.add(project)
+        deps = [d for d in (chosen.get("dependencies") or [])
+                if d.get("dependency_type") == "required"]
+        if deps and task_id:
+            self.event_bus.emit("download_progress", task_id=task_id,
+                                current=0, total=0,
+                                status_text=f"Зависимости ({len(deps)})…")
+        self._install_required_deps(instance, chosen, "mod", loader, mc, seen, _depth)
+
         source_meta = {
             "project_id": chosen.get("project_id"), "version_id": chosen.get("id"),
             "version_number": chosen.get("version_number"), "name": chosen.get("name"),
@@ -1558,9 +1713,10 @@ class ModManager:
             task_id=task_id, source_meta=source_meta,
         )
 
-    # ---------- ресурспаки / шейдеры ----------
+    # ---------- ресурспаки / шейдеры / датапаки ----------
 
-    CONTENT_DIRS = {"resourcepack": "resourcepacks", "shader": "shaderpacks"}
+    CONTENT_DIRS = {"resourcepack": "resourcepacks", "shader": "shaderpacks",
+                    "datapack": "datapacks"}
 
     def content_dir(self, instance: str, kind: str) -> str:
         sub = self.CONTENT_DIRS.get(kind)
@@ -1569,12 +1725,21 @@ class ModManager:
         return os.path.join(self._instance_dir(instance), sub)
 
     @staticmethod
-    def _pick_content_file(version: dict) -> dict | None:
+    def _pick_content_file(version: dict, prefer_zip: bool = False) -> dict | None:
         """Основной файл версии: `.zip` (реже `.jar`), без sources."""
         files = version.get("files", []) or []
         files = [f for f in files
                  if f.get("file_type") in (None, "", "unknown")
                  and str(f.get("filename", "")).lower().endswith((".zip", ".jar"))]
+        if prefer_zip:
+            # Датапак обычно лежит отдельным `.zip` рядом с `.jar` мода.
+            zips = [f for f in files
+                    if str(f.get("filename", "")).lower().endswith(".zip")]
+            if zips:
+                for f in zips:
+                    if f.get("primary"):
+                        return f
+                return zips[0]
         for f in files:
             if f.get("primary"):
                 return f
@@ -1610,6 +1775,12 @@ class ModManager:
             if not zipfile.is_zipfile(tmp):
                 raise RuntimeError("Скачанный файл не является ZIP — файл удалён")
             os.replace(tmp, dest)
+        except DownloadCancelled:
+            # .tmp оставляем: повторная загрузка продолжит с этого места.
+            if task_id:
+                self.event_bus.emit("task_finished", task_id=task_id,
+                                    success=False, message="Загрузка отменена")
+            raise
         except Exception as e:
             self.fs.safe_remove(tmp)
             self.logger.error(f"{kind} download failed: {e}")
@@ -1624,6 +1795,7 @@ class ModManager:
         if source_meta:
             entry.update({k: v for k, v in source_meta.items() if k != "hashes"})
         meta[fname] = entry
+        self._drop_old_versions(dest_dir, meta, entry.get("project_id"), fname)
         self.fs.json_write(meta_path, meta)
         if task_id:
             self.event_bus.emit("download_progress", task_id=task_id,
@@ -1636,8 +1808,10 @@ class ModManager:
     def download_modrinth_content(self, instance: str, project: str, kind: str,
                                   mc: str | None = None,
                                   version_id: str | None = None,
-                                  task_id: str | None = None) -> dict:
-        """Скачать ресурспак/шейдер с Modrinth в нужную папку экземпляра."""
+                                  task_id: str | None = None,
+                                  _seen: set | None = None,
+                                  _depth: int = 0) -> dict:
+        """Скачать ресурспак/шейдер/датапак с Modrinth в нужную папку экземпляра."""
         versions = self.modrinth_versions(project, mc=mc)
         if not versions and mc:
             # многие паки не перечисляют точную версию — берём без фильтра
@@ -1650,10 +1824,30 @@ class ModManager:
                 if v.get("id") == version_id or v.get("version_number") == version_id:
                     chosen = v
                     break
-        f = self._pick_content_file(chosen)
+        elif kind == "datapack":
+            # У модовых проектов датапак лежит отдельным .zip среди версий.
+            for v in versions:
+                if any(str(f.get("filename", "")).lower().endswith(".zip")
+                       for f in (v.get("files") or [])):
+                    chosen = v
+                    break
+        f = self._pick_content_file(chosen, prefer_zip=(kind == "datapack"))
         if f is None:
             raise RuntimeError(f"У версии '{chosen.get('version_number')}' нет файла")
+        if kind == "datapack" and not str(f.get("filename", "")).lower().endswith(".zip"):
+            raise RuntimeError("У проекта нет датапак-файла (.zip) — это мод, а не датапак.")
         hashes = f.get("hashes", {}) or {}
+
+        seen = _seen if _seen is not None else set()
+        seen.add(project)
+        deps = [d for d in (chosen.get("dependencies") or [])
+                if d.get("dependency_type") == "required"]
+        if deps and task_id:
+            self.event_bus.emit("download_progress", task_id=task_id,
+                                current=0, total=0,
+                                status_text=f"Зависимости ({len(deps)})…")
+        self._install_required_deps(instance, chosen, kind, None, mc, seen, _depth)
+
         source_meta = {
             "project_id": chosen.get("project_id"), "version_id": chosen.get("id"),
             "version_number": chosen.get("version_number"), "name": chosen.get("name"),
@@ -1663,6 +1857,110 @@ class ModManager:
             instance, kind, url=f["url"], filename=f.get("filename"),
             sha512=hashes.get("sha512"), sha1=hashes.get("sha1"),
             task_id=task_id, source_meta=source_meta)
+
+    # ---------- модринтовские сборки (.mrpack) ----------
+
+    _MRPACK_LOADERS = (("forge", "forge"), ("fabric-loader", "fabric"),
+                       ("quilt-loader", "quilt"), ("neoforge", "neoforge"))
+
+    @staticmethod
+    def _safe_instance_name(name: str) -> str:
+        name = re.sub(r"[^\w .()+-]", "_", (name or "").strip(), flags=re.UNICODE)
+        return (name or "modpack")[:64]
+
+    def install_modpack(self, project: str, install, task_id: str | None = None) -> str:
+        """Установить сборку Modrinth (.mrpack) как отдельный экземпляр.
+
+        `install` — InstallationManager (он ставит Minecraft и лоадер).
+        Прогресс: одна полоса; скачивание пака 0..100, дальше этапы в статусе.
+        """
+        versions = self.modrinth_versions(project)
+        chosen = pack = None
+        for v in versions:
+            for f in v.get("files", []) or []:
+                if str(f.get("filename", "")).lower().endswith(".mrpack"):
+                    chosen, pack = v, f
+                    break
+            if pack:
+                break
+        if pack is None:
+            raise RuntimeError("У проекта нет .mrpack файла для установки.")
+        data = self.modrinth_project(project)
+        base = self._safe_instance_name(data.get("title") or chosen.get("name") or project)
+        name, n = base, 2
+        while os.path.isdir(self._instance_dir(name)):
+            name = f"{base} ({n})"
+            n += 1
+        d = self._instance_dir(name)
+        os.makedirs(d, exist_ok=True)
+        zp = os.path.join(d, "_pack.mrpack")
+        try:
+            self.dl.download(pack["url"], zp, task_id=task_id, status_text="Скачивание сборки")
+            with zipfile.ZipFile(zp) as z:
+                index = json.loads(z.read("modrinth.index.json").decode("utf-8"))
+                # overrides кладём как есть, но не выпускаем за пределы папки.
+                root = os.path.normpath(d)
+                for member in z.namelist():
+                    for prefix in ("overrides/", "client-overrides/"):
+                        if not member.startswith(prefix) or member.endswith("/"):
+                            continue
+                        dest = os.path.normpath(os.path.join(d, member[len(prefix):]))
+                        if not dest.startswith(root + os.sep):
+                            continue
+                        os.makedirs(os.path.dirname(dest), exist_ok=True)
+                        with z.open(member) as src, open(dest, "wb") as out:
+                            shutil.copyfileobj(src, out)
+            deps = index.get("dependencies") or {}
+            mc_ver = str(deps.get("minecraft") or "")
+            loader_name = "vanilla"
+            for key, val in self._MRPACK_LOADERS:
+                if key in deps:
+                    loader_name = val
+                    break
+            if task_id:
+                self.event_bus.emit("download_progress", task_id=task_id,
+                                    current=100, total=100,
+                                    status_text="Установка версии Minecraft…")
+            install.install_custom(mc_ver, loader_name, name, task_id=None)
+            files = index.get("files") or []
+            for i, f in enumerate(files):
+                rel = f.get("path") or ""
+                dest = os.path.normpath(os.path.join(d, rel))
+                if not rel or not dest.startswith(os.path.normpath(d) + os.sep):
+                    continue
+                if (f.get("env") or {}).get("client") == "unsupported":
+                    continue
+                url = (f.get("downloads") or [None])[0]
+                if not url:
+                    continue
+                if task_id:
+                    self.event_bus.emit("download_progress", task_id=task_id,
+                                        current=100, total=100,
+                                        status_text=f"Файлы сборки {i + 1}/{len(files)}…")
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                try:
+                    self.dl.download(url, dest + ".tmp")
+                    os.replace(dest + ".tmp", dest)
+                except Exception as e:
+                    self.logger.warning(f"Modpack file {rel} failed: {e}")
+            self.fs.write_meta(d, name, chosen.get("version_number", ""),
+                               loader_name, mc_ver)
+            if task_id:
+                self.event_bus.emit("task_finished", task_id=task_id, success=True,
+                                    message=f"Сборка '{name}' установлена")
+            return name
+        except Exception as e:
+            self.fs.safe_rmtree(d)
+            if task_id:
+                self.event_bus.emit("task_finished", task_id=task_id,
+                                    success=False, message=str(e))
+            raise
+        finally:
+            if os.path.isfile(zp):
+                try:
+                    os.remove(zp)
+                except OSError:
+                    pass
 
     def list_content(self, instance: str, kind: str) -> list[dict]:
         d = self.content_dir(instance, kind)
@@ -2332,9 +2630,20 @@ def open_mods_folder(instance: str) -> None:
 def download_modrinth_content(instance: str, project: str, kind: str,
                               mc: str | None = None, version_id: str | None = None,
                               task_id: str | None = None) -> dict:
-    """Скачать ресурспак (`resourcepack`) или шейдер (`shader`) с Modrinth."""
+    """Скачать ресурспак, шейдер или датапак (`kind`) с Modrinth."""
     return _get_engine().mods.download_modrinth_content(
         instance, project, kind, mc=mc, version_id=version_id, task_id=task_id)
+
+
+def cancel_download(task_id: str | None) -> bool:
+    """Отменить загрузку; недокачанный файл сохранится для докачки."""
+    return _get_engine().dl.cancel(task_id)
+
+
+def install_modpack_project(project: str, task_id: str | None = None) -> str:
+    """Установить сборку Modrinth (.mrpack) как отдельный экземпляр."""
+    eng = _get_engine()
+    return eng.mods.install_modpack(project, eng.install, task_id=task_id)
 
 
 def list_content(instance: str, kind: str) -> list[dict]:
