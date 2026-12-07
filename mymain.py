@@ -1937,6 +1937,10 @@ def open_content_browser(kind, host=None, entry=None):
     status_row.pack(side="bottom", fill="x", padx=24)
     status_lbl.pack(side="left", fill="x", expand=True)
     cancel_btn.pack(side="right")
+    if store_kind == "datapack":
+        status_lbl.configure(
+            text="Датапаки: папка datapacks/ версии; для мира — saves/<мир>/datapacks",
+            text_color=TEXT_MUTED)
 
     body = ctk.CTkFrame(cwin, fg_color="transparent")
     body.pack(fill="both", expand=True, padx=24, pady=(8, 6))
