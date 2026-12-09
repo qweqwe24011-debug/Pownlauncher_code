@@ -1960,16 +1960,13 @@ def open_content_browser(kind, host=None, entry=None):
     is_map = kind == "map"
     store_kind = kind
     entry = entry if entry is not None else selected_entry["data"]
-    if not entry:
-        bottom_status.configure(text="Сначала выберите версию из списка", text_color=ERROR)
-        return
-    name = entry["folder_name"]
-    mc = entry.get("mc_version", "")
-    loader = (entry.get("loader") or "vanilla").lower()
-    disp = entry.get("display_name") or mc or name
+    name = entry["folder_name"] if entry else None
+    mc = entry.get("mc_version", "") if entry else ""
+    loader = (entry.get("loader") or "vanilla").lower() if entry else "vanilla"
+    disp = (entry.get("display_name") or mc or name) if entry else "версия не выбрана"
     # «Карты» на Modrinth - это сборки (.mrpack), они ставятся отдельным
-    # экземпляром, поэтому панель установленного контента им не нужна.
-    show_side = not is_map
+    # экземпляром; без выбранной версии панель установленного тоже не нужна.
+    show_side = not is_map and entry is not None
 
     # Один интерфейс для всех типов контента: различаются только папка
     # и способ скачивания.
@@ -2416,6 +2413,10 @@ def open_content_browser(kind, host=None, entry=None):
             status_lbl.configure(text="Отмена…", text_color=WARNING)
 
     def start_download(hit):
+        if not entry:
+            status_lbl.configure(text="Сначала выберите версию в списке слева",
+                                 text_color=WARNING)
+            return
         if busy["active"] or not cwin.winfo_exists():
             return
         pid = hit.get("project_id") or hit.get("slug")
@@ -2661,9 +2662,6 @@ def open_content_hub(entry=None):
             frames[kind] = f
             if kind == "modpack":
                 cleanups[kind] = open_build_downloader(host=f)
-            elif entry is None:
-                ctk.CTkLabel(f, text="Сначала выберите версию в списке слева.",
-                             font=MC_FONT, text_color=TEXT_MUTED).pack(pady=60)
             else:
                 cleanups[kind] = open_content_browser(kind, host=f, entry=entry)
         f.tkraise()
@@ -2685,9 +2683,6 @@ def open_content_hub(entry=None):
                        command=lambda k=kind: show(k))
         b.pack(side="left", padx=(0, 8))
         btns[kind] = b
-        if entry is None and kind != "modpack":
-            # Без выбранной версии этим вкладкам нечего показывать.
-            b.configure(state="disabled", text_color=TEXT_MUTED)
     show("mod" if entry else "modpack")
 
 
