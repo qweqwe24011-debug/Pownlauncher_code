@@ -253,12 +253,12 @@ class UITaskManager:
         def progress_handler(task_id, current, total, status_text):
             if task_id != target_task_id:
                 return
-            self.window.after(0, lambda: on_progress(current, total, status_text))
+            _safe_after(self.window, lambda: on_progress(current, total, status_text))
 
         def finished_handler(task_id, success, message):
             if task_id != target_task_id:
                 return
-            self.window.after(0, lambda: on_finished(success, message))
+            _safe_after(self.window, lambda: on_finished(success, message))
             # Автоотписка
             self.cancel_task(target_task_id)
 
@@ -329,6 +329,15 @@ main_task_mgr = UITaskManager(_main_engine.event_bus, win)
 
 
 # ---------- shared actions ----------
+
+def _safe_after(widget, fn):
+    """Запланировать вызов в UI-потоке, если окно ещё живо (иначе TclError)."""
+    try:
+        if widget.winfo_exists():
+            widget.after(0, fn)
+    except Exception:
+        pass
+
 
 def _fmt_bytes(n) -> str:
     n = float(n or 0)
@@ -1262,7 +1271,7 @@ def _load_remote_image(url, size, label, host, refs, key, cover=False,
                                     refs.pop(k, None)
                 except Exception:
                     pass
-            host.after(0, apply)
+            _safe_after(host, apply)
         except Exception:
             pass
     threading.Thread(target=worker, daemon=True).start()
@@ -1480,7 +1489,7 @@ def _description_block(parent, body_text, pid, host, status_lbl,
                             text_color=WARNING)
                     except Exception:
                         pass
-            host.after(0, apply)
+            _safe_after(host, apply)
         threading.Thread(target=worker, daemon=True).start()
 
     show_body(body_text)
@@ -2139,6 +2148,8 @@ def open_content_browser(kind, host=None, entry=None):
         _swap_hero(content)
 
     def render_hero(hit, proj=None):
+        if not cwin.winfo_exists():
+            return
         content = ctk.CTkFrame(hero, fg_color="transparent")
         pid = hit.get("project_id") or hit.get("slug")
         data = proj or hit
@@ -2241,8 +2252,13 @@ def open_content_browser(kind, host=None, entry=None):
             try:
                 p = clodmain.modrinth_project(pid)
                 project_cache[pid] = p
-                if selected_pid["v"] == pid:
-                    cwin.after(0, lambda: render_hero(hit, p))
+                if selected_pid["v"] != pid:
+                    return
+
+                def apply():
+                    if cwin.winfo_exists():
+                        render_hero(hit, p)
+                _safe_after(cwin, apply)
             except Exception:
                 pass
         threading.Thread(target=worker, daemon=True).start()
@@ -2430,7 +2446,7 @@ def open_content_browser(kind, host=None, entry=None):
                     _footer(f"Ошибка загрузки: {_short(err, 50)}")
                     return
                 _add(hits)
-            cwin.after(0, apply)
+            _safe_after(cwin, apply)
         threading.Thread(target=worker, daemon=True).start()
 
     def _reset():
