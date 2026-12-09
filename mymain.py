@@ -2429,8 +2429,11 @@ def open_content_browser(kind, host=None, entry=None):
                 mod_loader = loader if is_mod and loader in getattr(
                     clodmain, "MOD_LOADERS", ()) else None
                 project_type = "modpack" if is_map else kind
+                # Карта-сборка ставится в новую версию со своим Minecraft,
+                # поэтому версию текущего экземпляра не фильтруем.
+                search_mc = None if is_map else (mc or None)
                 hits = clodmain.search_mods_modrinth(
-                    q, loader=mod_loader, mc=mc or None,
+                    q, loader=mod_loader, mc=search_mc,
                     limit=PER_PAGE, offset=offset, index=index,
                     project_type=project_type, categories=cats,
                     open_source=open_source)
