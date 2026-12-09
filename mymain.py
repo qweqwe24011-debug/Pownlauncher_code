@@ -1832,8 +1832,7 @@ def open_content_browser(kind, host=None, entry=None):
     kicon = CONTENT_ICONS.get(kind, "📦")
     is_mod = kind == "mod"
     is_map = kind == "map"
-    # Карта-датапак хранится как датапак; карты-сборки ставятся отдельно.
-    store_kind = "datapack" if is_map else kind
+    store_kind = kind
     entry = entry if entry is not None else selected_entry["data"]
     if not entry:
         bottom_status.configure(text="Сначала выберите версию из списка", text_color=ERROR)
@@ -1842,7 +1841,9 @@ def open_content_browser(kind, host=None, entry=None):
     mc = entry.get("mc_version", "")
     loader = (entry.get("loader") or "vanilla").lower()
     disp = entry.get("display_name") or mc or name
-    map_type = {"v": "datapack"}
+    # «Карты» на Modrinth - это сборки (.mrpack), они ставятся отдельным
+    # экземпляром, поэтому панель установленного контента им не нужна.
+    show_side = not is_map
 
     # Один интерфейс для всех типов контента: различаются только папка
     # и способ скачивания.
@@ -1857,7 +1858,7 @@ def open_content_browser(kind, host=None, entry=None):
             return clodmain.open_mods_folder(name)
         installed_title = "МОИ МОДЫ"
         folder_text = "📁 Папка модов"
-    else:
+    elif show_side:
         def list_installed():
             return clodmain.list_content(name, store_kind)
 
@@ -1893,31 +1894,20 @@ def open_content_browser(kind, host=None, entry=None):
     # Фильтры карт (категории/сортировка/open-source). Только для вкладки «Карты».
     map_filter = {"cats": [], "open": False, "sort": "relevance",
                   "chips": {}, "sort_var": None, "open_var": None}
-    MAP_CATEGORIES = {
-        "datapack": (("adventure", "Приключения"), ("worldgen", "Генерация"),
-                     ("decoration", "Декор"), ("mobs", "Мобы"),
-                     ("game-mechanics", "Механики"), ("minigame", "Мини-игры"),
-                     ("transportation", "Транспорт"), ("utility", "Утилиты")),
-        "modpack": (("adventure", "Приключения"), ("challenging", "Сложные"),
-                    ("combat", "Бой"), ("quests", "Квесты"),
-                    ("multiplayer", "Мультиплеер"), ("magic", "Магия"),
-                    ("technology", "Технологии"), ("optimization", "Оптимизация"),
-                    ("kitchen-sink", "Всё сразу"), ("lightweight", "Лёгкие")),
-    }
+    # Карты на Modrinth - только сборки, поэтому категории модпаков.
+    MAP_CATEGORIES = (("adventure", "Приключения"), ("challenging", "Сложные"),
+                      ("combat", "Бой"), ("quests", "Квесты"),
+                      ("multiplayer", "Мультиплеер"), ("magic", "Магия"),
+                      ("technology", "Технологии"), ("optimization", "Оптимизация"),
+                      ("kitchen-sink", "Всё сразу"), ("lightweight", "Лёгкие"))
     MAP_SORTS = (("relevance", "По релевантности"), ("downloads", "По скачиваниям"),
                  ("follows", "По подписчикам"), ("newest", "Новые"),
                  ("updated", "Обновлённые"))
     MAP_SORT_KEYS = {label: key for key, label in MAP_SORTS}
 
     if is_map:
-        # У Modrinth нет типа «карта»: карты живут как датапаки или сборки.
-        map_row = ctk.CTkFrame(cwin, fg_color="transparent")
-        map_row.pack(fill="x", padx=24, pady=(6, 0))
-        map_btns = {}
-
-        filter_row = ctk.CTkFrame(cwin, fg_color="transparent")
-        filter_row.pack(fill="x", padx=24, pady=(6, 0))
-        ctk.CTkLabel(filter_row, text="Сортировка:", font=MC_FONT_SMALL,
+        # У Modrinth нет типа «карта»: карты - это сборки (.mrpack).
+        ctk.CTkLabel(hdr, text="Сортировка:", font=MC_FONT_SMALL,
                      text_color=TEXT_MUTED).pack(side="left", padx=(0, 6))
         map_filter["sort_var"] = ctk.StringVar(value=MAP_SORTS[0][1])
 
@@ -1925,9 +1915,9 @@ def open_content_browser(kind, host=None, entry=None):
             map_filter["sort"] = MAP_SORT_KEYS.get(choice, "relevance")
             _reset()
 
-        ctk.CTkOptionMenu(filter_row, values=[label for _k, label in MAP_SORTS],
+        ctk.CTkOptionMenu(hdr, values=[label for _k, label in MAP_SORTS],
                           variable=map_filter["sort_var"], command=on_sort,
-                          width=190, height=30, corner_radius=0,
+                          width=190, height=34, corner_radius=0,
                           fg_color=STONE_DARK, button_color=STONE_LIGHT,
                           button_hover_color=STONE_BORDER, text_color=TEXT_PRIMARY,
                           dropdown_fg_color=BG_INPUT, dropdown_hover_color=STONE_DARK,
@@ -1939,19 +1929,21 @@ def open_content_browser(kind, host=None, entry=None):
             map_filter["open"] = bool(map_filter["open_var"].get())
             _reset()
 
-        ctk.CTkCheckBox(filter_row, text="Open source", variable=map_filter["open_var"],
+        ctk.CTkCheckBox(hdr, text="Open source", variable=map_filter["open_var"],
                         command=on_open_source, font=MC_FONT_SMALL,
                         text_color=TEXT_SECONDARY, fg_color=ACCENT,
                         hover_color=ACCENT_HOVER, checkbox_width=18,
                         checkbox_height=18, corner_radius=0,
                         border_width=2).pack(side="left", padx=(16, 0))
 
-        chips = ctk.CTkScrollableFrame(cwin, orientation="horizontal", height=44,
+        chips_row = ctk.CTkFrame(cwin, fg_color="transparent")
+        chips_row.pack(fill="x", padx=24, pady=(6, 0))
+        chips = ctk.CTkScrollableFrame(chips_row, orientation="horizontal", height=40,
                                        fg_color="transparent",
                                        scrollbar_fg_color="transparent",
                                        scrollbar_button_color=STONE_BORDER,
                                        scrollbar_button_hover_color=STONE_LIGHT)
-        chips.pack(fill="x", padx=20, pady=(2, 0))
+        chips.pack(side="left", fill="x", expand=True)
 
         def paint_chip(key):
             b = map_filter["chips"].get(key)
@@ -1961,20 +1953,13 @@ def open_content_browser(kind, host=None, entry=None):
             b.configure(fg_color=ACCENT if on else STONE_DARK,
                         hover_color=ACCENT_HOVER if on else STONE_LIGHT)
 
-        def rebuild_chips():
-            for w in chips.winfo_children():
-                w.destroy()
-            map_filter["chips"] = {}
-            valid = {key for key, _label in MAP_CATEGORIES.get(map_type["v"], ())}
-            map_filter["cats"] = [c for c in map_filter["cats"] if c in valid]
-            for key, label in MAP_CATEGORIES.get(map_type["v"], ()):
-                b = _mc_button(chips, text=label, width=118, height=26,
-                               fg_color=STONE_DARK, hover_color=STONE_LIGHT,
-                               text_color=TEXT_SECONDARY, font=MC_FONT_SMALL,
-                               command=lambda k=key: toggle_cat(k))
-                b.pack(side="left", padx=(0, 6), pady=4)
-                map_filter["chips"][key] = b
-                paint_chip(key)
+        for key, label in MAP_CATEGORIES:
+            b = _mc_button(chips, text=label, width=118, height=26,
+                           fg_color=STONE_DARK, hover_color=STONE_LIGHT,
+                           text_color=TEXT_SECONDARY, font=MC_FONT_SMALL,
+                           command=lambda k=key: toggle_cat(k))
+            b.pack(side="left", padx=(0, 6), pady=4)
+            map_filter["chips"][key] = b
 
         def toggle_cat(key):
             if key in map_filter["cats"]:
@@ -1994,30 +1979,10 @@ def open_content_browser(kind, host=None, entry=None):
                 paint_chip(key)
             _reset()
 
-        _mc_button(filter_row, text="Сбросить фильтры", width=160, height=30,
+        _mc_button(chips_row, text="Сбросить фильтры", width=160, height=30,
                    fg_color=STONE_DARK, hover_color=STONE_LIGHT,
                    text_color=TEXT_SECONDARY, font=MC_FONT_SMALL,
-                   command=reset_filters).pack(side="right")
-
-        def set_map_type(t):
-            if map_type["v"] == t:
-                return
-            map_type["v"] = t
-            for k, b in map_btns.items():
-                b.configure(fg_color=ACCENT if k == t else STONE_DARK,
-                            hover_color=ACCENT_HOVER if k == t else STONE_LIGHT)
-            rebuild_chips()
-            _reset()
-
-        for t, label in (("datapack", "📜 Датапак-карты"), ("modpack", "📦 Сборки-карты")):
-            b = _mc_button(map_row, text=label, width=170, height=30,
-                           fg_color=ACCENT if t == "datapack" else STONE_DARK,
-                           hover_color=ACCENT_HOVER if t == "datapack" else STONE_LIGHT,
-                           text_color=TEXT_PRIMARY, font=MC_FONT_SMALL,
-                           command=lambda t=t: set_map_type(t))
-            b.pack(side="left", padx=(0, 8))
-            map_btns[t] = b
-        rebuild_chips()
+                   command=reset_filters).pack(side="right", padx=(8, 0))
         search_entry.insert(0, "map")
 
     engine = clodmain._get_engine()
@@ -2050,34 +2015,38 @@ def open_content_browser(kind, host=None, entry=None):
     body = ctk.CTkFrame(cwin, fg_color="transparent")
     body.pack(fill="both", expand=True, padx=24, pady=(8, 6))
     body.grid_rowconfigure(0, weight=1)
-    body.grid_columnconfigure(0, weight=0, minsize=260)
-    body.grid_columnconfigure(1, weight=1)
+    if show_side:
+        body.grid_columnconfigure(0, weight=0, minsize=260)
+        body.grid_columnconfigure(1, weight=1)
+    else:
+        body.grid_columnconfigure(0, weight=1)
 
-    # слева: уже установленное
-    side = ctk.CTkFrame(body, fg_color=BG_INPUT, corner_radius=0,
-                       border_width=1, border_color=STONE_BORDER)
-    side.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
-    side.grid_rowconfigure(2, weight=1)
-    side.grid_columnconfigure(0, weight=1)
-    ctk.CTkLabel(side, text=f"{mc} · {loader}", font=MC_FONT,
-                 text_color=TEXT_PRIMARY, anchor="w").grid(
-        row=0, column=0, sticky="w", padx=10, pady=(10, 2))
-    side_head = ctk.CTkFrame(side, fg_color="transparent")
-    side_head.grid(row=1, column=0, sticky="ew", padx=8, pady=(4, 4))
-    installed_count = ctk.CTkLabel(side_head, text=installed_title,
-                                   font=MC_FONT_SMALL, text_color=TEXT_MUTED)
-    installed_count.pack(side="left")
-    _mc_button(side_head, text=folder_text, width=110, height=26, fg_color=STONE_DARK,
-               hover_color=STONE_LIGHT, text_color=TEXT_SECONDARY, font=MC_FONT_SMALL,
-               command=open_folder).pack(side="right")
-    installed = ctk.CTkScrollableFrame(side, fg_color="transparent",
-                                      scrollbar_button_color=STONE_BORDER,
-                                      scrollbar_button_hover_color=STONE_LIGHT)
-    installed.grid(row=2, column=0, sticky="nsew", padx=4, pady=(0, 4))
+    # слева: уже установленное (для карт-сборок не нужно)
+    if show_side:
+        side = ctk.CTkFrame(body, fg_color=BG_INPUT, corner_radius=0,
+                           border_width=1, border_color=STONE_BORDER)
+        side.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
+        side.grid_rowconfigure(2, weight=1)
+        side.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(side, text=f"{mc} · {loader}", font=MC_FONT,
+                     text_color=TEXT_PRIMARY, anchor="w").grid(
+            row=0, column=0, sticky="w", padx=10, pady=(10, 2))
+        side_head = ctk.CTkFrame(side, fg_color="transparent")
+        side_head.grid(row=1, column=0, sticky="ew", padx=8, pady=(4, 4))
+        installed_count = ctk.CTkLabel(side_head, text=installed_title,
+                                       font=MC_FONT_SMALL, text_color=TEXT_MUTED)
+        installed_count.pack(side="left")
+        _mc_button(side_head, text=folder_text, width=110, height=26, fg_color=STONE_DARK,
+                   hover_color=STONE_LIGHT, text_color=TEXT_SECONDARY, font=MC_FONT_SMALL,
+                   command=open_folder).pack(side="right")
+        installed = ctk.CTkScrollableFrame(side, fg_color="transparent",
+                                          scrollbar_button_color=STONE_BORDER,
+                                          scrollbar_button_hover_color=STONE_LIGHT)
+        installed.grid(row=2, column=0, sticky="nsew", padx=4, pady=(0, 4))
 
     # справа: витрина выбранного + результаты Modrinth
     main = ctk.CTkFrame(body, fg_color="transparent")
-    main.grid(row=0, column=1, sticky="nsew")
+    main.grid(row=0, column=1 if show_side else 0, sticky="nsew")
     main.grid_columnconfigure(0, weight=1)
     main.grid_rowconfigure(1, weight=1)
 
@@ -2105,7 +2074,7 @@ def open_content_browser(kind, host=None, entry=None):
     installed_ids = {"v": set()}
 
     def refresh_installed():
-        if not cwin.winfo_exists():
+        if not show_side or not cwin.winfo_exists():
             return
         for w in installed.winfo_children():
             w.destroy()
@@ -2318,15 +2287,13 @@ def open_content_browser(kind, host=None, entry=None):
         bar.set(0)
         status_lbl.configure(text="Качаю…", text_color=TEXT_SECONDARY)
 
-        is_modpack_map = is_map and hit.get("project_type") == "modpack"
-
         def worker():
             try:
-                if is_mod:
+                if is_map:
+                    clodmain.install_modpack_project(pid, task_id=task_id)
+                elif is_mod:
                     clodmain.download_modrinth(name, pid, loader=loader,
                                                mc=mc, task_id=task_id)
-                elif is_modpack_map:
-                    clodmain.install_modpack_project(pid, task_id=task_id)
                 else:
                     clodmain.download_modrinth_content(name, pid, store_kind,
                                                        mc=mc or None, task_id=task_id)
@@ -2436,7 +2403,7 @@ def open_content_browser(kind, host=None, entry=None):
             try:
                 mod_loader = loader if is_mod and loader in getattr(
                     clodmain, "MOD_LOADERS", ()) else None
-                project_type = map_type["v"] if is_map else kind
+                project_type = "modpack" if is_map else kind
                 hits = clodmain.search_mods_modrinth(
                     q, loader=mod_loader, mc=mc or None,
                     limit=PER_PAGE, offset=offset, index=index,
