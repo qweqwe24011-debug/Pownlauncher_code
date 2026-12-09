@@ -89,9 +89,31 @@ class ConfigManager:
         self.update_manifest_url = self.manifest_url.rsplit("/", 1)[0] + "/launcher.json"
 
     def _resolve_base_dir(self) -> str:
+        """Папка данных: рядом с exe (портативно) или в домашней папке.
+
+        При установке из .deb exe лежит в /opt, куда обычный пользователь
+        писать не может, поэтому данные уходят в ~/.local/share/pownlauncher
+        (Windows: %LOCALAPPDATA%\\Pownlauncher).
+        """
         if getattr(sys, "frozen", False):
-            return os.path.dirname(os.path.abspath(sys.argv[0]))
-        return os.path.dirname(os.path.abspath(__file__))
+            exe_dir = os.path.dirname(os.path.abspath(sys.argv[0]))
+        else:
+            exe_dir = os.path.dirname(os.path.abspath(__file__))
+        try:
+            probe = os.path.join(exe_dir, ".write_test")
+            with open(probe, "w") as f:
+                f.write("x")
+            os.remove(probe)
+            return exe_dir
+        except OSError:
+            pass
+        if platform.system() == "Windows":
+            d = os.path.join(os.environ.get("LOCALAPPDATA",
+                                            os.path.expanduser("~")), "Pownlauncher")
+        else:
+            d = os.path.join(os.path.expanduser("~"), ".local", "share", "pownlauncher")
+        os.makedirs(d, exist_ok=True)
+        return d
 
     def resource_path(self, filename: str) -> str:
         if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):

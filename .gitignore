@@ -1,0 +1,35 @@
+# Среды и артефакты сборки
+.venv/
+__pycache__/
+*.pyc
+build/
+dist/
+*.old
+*.new
+
+# PyInstaller
+Plauncher.spec.bak
+
+# Логи
+pownlauncher.log
+pownlauncher.log.*
+plauncher.log
+plauncher.log.*
+
+# Данные пользователя / рантайм-кэши (не коммитить; builds_manifest.json оставляем как сид-кэш)
+profile.json
+playtime.json
+versions_cache.json
+overlay_state.json
+overlay_browser/
+custom/
+backups/
+java/
+custom/*.tmp
+*.tmp
+
+# Лендинг и архивы-дубликаты (хранятся отдельно, не в пакете лаунчера)
+fd.zip
+
+# Разное
+.DS_Store
