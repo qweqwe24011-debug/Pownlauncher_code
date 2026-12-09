@@ -439,7 +439,8 @@ class DownloadManager:
 
     def download(self, url: str, dest: str, task_id: str | None = None,
                  max_retries: int = 3,
-                 status_text: str = "Downloading...") -> None:
+                 status_text: str = "Downloading...",
+                 emit_progress: bool = True) -> None:
         self.logger.info(f"Downloading {url} -> {dest}")
         cancel_ev = self._cancel_event(task_id)
         for attempt in range(1, max_retries + 1):
@@ -466,7 +467,7 @@ class DownloadManager:
                             current=cur, total=total,
                             status_text=status_text
                         )
-                    if task_id:
+                    if task_id and emit_progress:
                         _emit(downloaded)
                     with open(dest, mode) as f:
                         while True:
@@ -478,10 +479,10 @@ class DownloadManager:
                             f.write(chunk)
                             downloaded += len(chunk)
                             now = time.time()
-                            if now - last_update > 0.2 and task_id:
+                            if now - last_update > 0.2 and task_id and emit_progress:
                                 _emit(downloaded)
                                 last_update = now
-                    if task_id:
+                    if task_id and emit_progress:
                         _emit(downloaded)
                 self._cancel_done(task_id)
                 self.logger.info(f"Download complete: {dest} ({downloaded} bytes)")
@@ -1665,7 +1666,7 @@ class ModManager:
                 found.setdefault(mod, {"mod_id": mod, "requested_by": by,
                                        "range": rng, "log": p})
             for m in self._MISSING_DEP_FABRIC_RE.finditer(text):
-                title, mod, by = m.groups()
+                _title, mod, by = m.groups()
                 found.setdefault(mod, {"mod_id": mod, "requested_by": by.strip(),
                                        "range": "", "log": p})
         return list(found.values())
@@ -1982,6 +1983,7 @@ class ModManager:
                                     status_text="Установка версии Minecraft…")
             install.install_custom(mc_ver, loader_name, name, task_id=None)
             files = index.get("files") or []
+            bad, mod_meta = [], {}
             for i, f in enumerate(files):
                 rel = f.get("path") or ""
                 dest = os.path.normpath(os.path.join(d, rel))
@@ -1991,6 +1993,7 @@ class ModManager:
                     continue
                 url = (f.get("downloads") or [None])[0]
                 if not url:
+                    bad.append(rel)
                     continue
                 if task_id:
                     self.event_bus.emit("download_progress", task_id=task_id,
@@ -1998,15 +2001,39 @@ class ModManager:
                                         status_text=f"Файлы сборки {i + 1}/{len(files)}…")
                 os.makedirs(os.path.dirname(dest), exist_ok=True)
                 try:
-                    self.dl.download(url, dest + ".tmp")
+                    # task_id нужен для отмены, но прогресс рисует сам
+                    # install_modpack (одна полоса), без скачков по файлам.
+                    self.dl.download(url, dest + ".tmp", task_id=task_id,
+                                     emit_progress=False)
                     os.replace(dest + ".tmp", dest)
+                    m = re.search(r"/data/([^/]+)/versions/([^/]+)/", url)
+                    if m and rel.startswith("mods/"):
+                        fn = os.path.basename(dest)
+                        mod_meta[fn] = {"filename": fn,
+                                        "size": os.path.getsize(dest),
+                                        "source": "modrinth",
+                                        "project_id": m.group(1),
+                                        "version_id": m.group(2)}
+                except DownloadCancelled:
+                    raise
                 except Exception as e:
+                    bad.append(rel)
                     self.logger.warning(f"Modpack file {rel} failed: {e}")
+            if mod_meta:
+                # Запоминаем установленное из пака, чтобы зависимости
+                # не качались повторно и старые версии заменялись.
+                meta = self._load_meta(name)
+                meta.update(mod_meta)
+                self._save_meta(name, meta)
             self.fs.write_meta(d, name, chosen.get("version_number", ""),
                                loader_name, mc_ver)
             if task_id:
+                msg = f"Сборка '{name}' установлена"
+                if bad:
+                    msg += f"; не скачано файлов: {len(bad)}"
+                    self.logger.warning(f"Modpack {name}: skipped {bad[:10]}")
                 self.event_bus.emit("task_finished", task_id=task_id, success=True,
-                                    message=f"Сборка '{name}' установлена")
+                                    message=msg)
             return name
         except Exception as e:
             self.fs.safe_rmtree(d)
@@ -2494,24 +2521,8 @@ def _get_engine() -> LauncherEngine:
 LOG_PATH = _get_engine().logger.log_path
 
 
-def log_info(msg: str) -> None:
-    _get_engine().logger.info(msg)
-
-
-def log_debug(msg: str) -> None:
-    _get_engine().logger.debug(msg)
-
-
-def log_warning(msg: str) -> None:
-    _get_engine().logger.warning(msg)
-
-
 def log_error(msg: str) -> None:
     _get_engine().logger.error(msg)
-
-
-def log_exception(msg: str) -> None:
-    _get_engine().logger.exception(msg)
 
 
 def resource_path(filename: str) -> str:

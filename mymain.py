@@ -362,10 +362,6 @@ def _open_path(path):
             webbrowser.open(f"file://{path}")
 
 
-def _open_logs():
-    _open_path(clodmain.LOG_PATH)
-
-
 def _read_tail(path, max_chars=300_000) -> str:
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as f:
@@ -1170,7 +1166,7 @@ def open_build_downloader(host=None):
         if busy.get("active", False):
             return
         builds = local_builds["data"]
-        to_update = [name for name, info in builds.items()
+        to_update = [name for name, _info in builds.items()
                      if not name.startswith("_")
                      and os.path.isdir(clodmain.custom_dir(name))
                      and clodmain.is_build_update_available(name, local_builds["data"])]
@@ -1661,7 +1657,7 @@ def _open_gallery(parent, mod_title, gallery):
     main_lbl.pack(expand=True)
 
     thumb_btns = []
-    for i, (full_url, thumb_url, _cap) in enumerate(images):
+    for i, (_full_url, thumb_url, _cap) in enumerate(images):
         b = ctk.CTkButton(thumbs, text="", width=100, height=60, corner_radius=0,
                           fg_color=BG_CARD, hover_color=STONE_LIGHT,
                           border_width=2, border_color=STONE_BORDER,
@@ -2340,7 +2336,7 @@ def open_content_browser(kind, host=None, entry=None):
                    hover_color=ACCENT_HOVER, font=MC_FONT_SMALL,
                    command=lambda h=hit: start_download(h)).pack(side="left", padx=(0, 8))
         if is_map:
-            page_kind = "modpack" if hit.get("project_type") == "modpack" else "datapack"
+            page_kind = "modpack"
         else:
             page_kind = {"mod": "mod", "shader": "shader",
                          "datapack": "datapack"}.get(kind, "resourcepack")
@@ -2507,8 +2503,7 @@ def open_content_browser(kind, host=None, entry=None):
             title_lbl.pack(anchor="w")
             dl_text = f"⬇ {_fmt_downloads(h.get('downloads'))}"
             if is_map:
-                dl_text += ("  ·  сборка" if h.get("project_type") == "modpack"
-                            else "  ·  датапак")
+                dl_text += "  ·  сборка"
             dl_lbl = ctk.CTkLabel(box, text=dl_text,
                                  font=MC_FONT_SMALL, text_color=TEXT_MUTED,
                                  anchor="w")
@@ -2690,6 +2685,9 @@ def open_content_hub(entry=None):
                        command=lambda k=kind: show(k))
         b.pack(side="left", padx=(0, 8))
         btns[kind] = b
+        if entry is None and kind != "modpack":
+            # Без выбранной версии этим вкладкам нечего показывать.
+            b.configure(state="disabled", text_color=TEXT_MUTED)
     show("mod" if entry else "modpack")
 
 
