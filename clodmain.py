@@ -1624,6 +1624,52 @@ class ModManager:
             except OSError:
                 pass
 
+    _MISSING_DEP_RE = re.compile(
+        r"Mod ID:\s*'([^']+)',\s*Requested by:\s*'([^']+)',\s*Expected range:\s*'([^']*)'",
+        re.I)
+    _MISSING_DEP_FABRIC_RE = re.compile(
+        r"Mod '([^']+)' \(([^)]+)\)[^\n]*requires[^\n]* of ([^,\n]+), which is missing!",
+        re.I)
+
+    def find_missing_dependencies(self, instance: str, since: float | None = None) -> list[dict]:
+        """Недостающие обязательные зависимости из свежих логов/крашей версии.
+
+        `since` — время запуска игры: старые краш-репорты не учитываются.
+        """
+        root = self._instance_dir(instance)
+        paths = []
+        for sub in ("crash-reports", "logs"):
+            folder = os.path.join(root, sub)
+            if not os.path.isdir(folder):
+                continue
+            for fn in os.listdir(folder):
+                p = os.path.join(folder, fn)
+                if not fn.endswith((".txt", ".log")) or not os.path.isfile(p):
+                    continue
+                try:
+                    if since is not None and os.path.getmtime(p) < since - 5:
+                        continue
+                except OSError:
+                    continue
+                paths.append(p)
+        paths.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+        found = {}
+        for p in paths[:6]:
+            try:
+                with open(p, "r", encoding="utf-8", errors="replace") as f:
+                    text = f.read()
+            except OSError:
+                continue
+            for m in self._MISSING_DEP_RE.finditer(text):
+                mod, by, rng = m.groups()
+                found.setdefault(mod, {"mod_id": mod, "requested_by": by,
+                                       "range": rng, "log": p})
+            for m in self._MISSING_DEP_FABRIC_RE.finditer(text):
+                title, mod, by = m.groups()
+                found.setdefault(mod, {"mod_id": mod, "requested_by": by.strip(),
+                                       "range": "", "log": p})
+        return list(found.values())
+
     def _install_required_deps(self, instance: str, version: dict, kind: str,
                                loader: str | None, mc: str | None,
                                seen: set, depth: int) -> None:
@@ -2654,6 +2700,11 @@ def download_modrinth_content(instance: str, project: str, kind: str,
 def cancel_download(task_id: str | None) -> bool:
     """Отменить загрузку; недокачанный файл сохранится для докачки."""
     return _get_engine().dl.cancel(task_id)
+
+
+def find_missing_dependencies(instance: str, since: float | None = None) -> list[dict]:
+    """Недостающие обязательные зависимости из свежих логов/крашей версии."""
+    return _get_engine().mods.find_missing_dependencies(instance, since)
 
 
 def install_modpack_project(project: str, task_id: str | None = None) -> str:

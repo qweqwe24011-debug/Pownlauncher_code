@@ -466,6 +466,115 @@ def open_logs_viewer():
     rebuild()
 
 
+def open_missing_deps(entry, deps):
+    """После краша: каких модов не хватает и кнопка установки с Modrinth."""
+    dwin = _modal(win, "Не хватает зависимостей", 840, 600)
+    _header(dwin, "🧩", "Не хватает зависимостей")
+    name = entry["folder_name"]
+    mc = entry.get("mc_version", "")
+    loader = (entry.get("loader") or "vanilla").lower()
+    engine = clodmain._get_engine()
+    task_mgr = UITaskManager(engine.event_bus, dwin)
+    busy = {"task": None}
+
+    status = ctk.CTkLabel(dwin, text="Игра упала при запуске: не хватает обязательных модов.",
+                         font=MC_FONT_SMALL, text_color=TEXT_SECONDARY, anchor="w")
+    status.pack(fill="x", padx=24)
+    bar = ctk.CTkProgressBar(dwin, height=6, corner_radius=0, progress_color=ACCENT,
+                            mode="determinate", fg_color=STONE_DARK)
+    bar.set(0)
+    bar.pack(fill="x", padx=24, pady=(8, 8))
+
+    bottom = ctk.CTkFrame(dwin, fg_color="transparent")
+    bottom.pack(side="bottom", fill="x", padx=24, pady=(4, 14))
+    log_path = next((d.get("log") for d in deps if d.get("log")), None)
+    _mc_button(bottom, text="📜 Открыть лог", width=150, height=34, fg_color=STONE_DARK,
+               hover_color=STONE_LIGHT, text_color=TEXT_SECONDARY, font=MC_FONT_SMALL,
+               command=lambda: _open_path(log_path)).pack(side="left")
+    _mc_button(bottom, text="Закрыть", width=120, height=34, fg_color=STONE_DARK,
+               hover_color=STONE_LIGHT, text_color=TEXT_SECONDARY, font=MC_FONT_SMALL,
+               command=dwin.destroy).pack(side="right")
+
+    box = ctk.CTkScrollableFrame(dwin, fg_color="transparent",
+                                scrollbar_button_color=STONE_BORDER,
+                                scrollbar_button_hover_color=STONE_LIGHT)
+    box.pack(fill="both", expand=True, padx=20, pady=(0, 8))
+
+    def install(dep, state_lbl, btn):
+        if busy["task"]:
+            status.configure(text="Дождитесь окончания текущей установки", text_color=WARNING)
+            return
+        task_id = f"ui:deps:{name}:{dep['mod_id']}:{uuid.uuid4().hex[:6]}"
+        busy["task"] = task_id
+        btn.configure(state="disabled")
+        state_lbl.configure(text="Поиск на Modrinth…", text_color=TEXT_MUTED)
+        bar.set(0)
+
+        def on_progress(current, total, text):
+            bar.set(min(current / total, 1.0) if total else 0)
+            state_lbl.configure(text=text or "Загрузка…", text_color=TEXT_SECONDARY)
+
+        def on_finished(success, message):
+            busy["task"] = None
+            if success:
+                state_lbl.configure(text="Установлено ✓", text_color=SUCCESS)
+                btn.configure(text="✓", fg_color=STONE_DARK,
+                              hover_color=STONE_DARK, state="disabled")
+                bar.set(1)
+                refresh_custom_list()
+            else:
+                state_lbl.configure(text=f"Ошибка: {_short(message, 90)}",
+                                    text_color=ERROR)
+                btn.configure(state="normal")
+
+        task_mgr.start_task(task_id, on_progress, on_finished)
+
+        def worker():
+            try:
+                mod_loader = loader if loader in getattr(clodmain, "MOD_LOADERS", ()) else None
+                hits = clodmain.search_mods_modrinth(
+                    dep["mod_id"], loader=mod_loader, mc=mc or None,
+                    limit=8, project_type="mod")
+                if not hits:
+                    raise RuntimeError("не найден на Modrinth")
+                hit = next((h for h in hits
+                            if (h.get("slug") or "").lower() == dep["mod_id"].lower()),
+                           hits[0])
+                clodmain.download_modrinth(name, hit["project_id"],
+                                           loader=mod_loader, mc=mc or None,
+                                           task_id=task_id)
+            except Exception as e:
+                engine.event_bus.emit("task_finished", task_id=task_id,
+                                      success=False, message=str(e))
+        threading.Thread(target=worker, daemon=True).start()
+
+    for dep in deps:
+        row = ctk.CTkFrame(box, fg_color=BG_CARD, corner_radius=0,
+                          border_width=1, border_color=STONE_BORDER)
+        row.pack(fill="x", padx=2, pady=4)
+        info = ctk.CTkFrame(row, fg_color="transparent")
+        info.pack(side="left", fill="x", expand=True, padx=10, pady=8)
+        ctk.CTkLabel(info, text=dep["mod_id"], font=MC_FONT,
+                     text_color=TEXT_PRIMARY, anchor="w").pack(anchor="w")
+        sub = f"нужен для {dep.get('requested_by') or '?'}"
+        if dep.get("range"):
+            sub += f" · версия {dep['range']}"
+        ctk.CTkLabel(info, text=sub, font=MC_FONT_SMALL,
+                     text_color=TEXT_MUTED, anchor="w").pack(anchor="w")
+        state_lbl = ctk.CTkLabel(info, text="", font=MC_FONT_SMALL,
+                                text_color=TEXT_MUTED, anchor="w")
+        state_lbl.pack(anchor="w")
+        btn = _mc_button(row, text="⬇ Установить", width=150, height=32,
+                         fg_color=ACCENT, hover_color=ACCENT_HOVER,
+                         font=MC_FONT_SMALL,
+                         command=lambda d=dep, s=state_lbl: install(d, s, btn))
+        btn.pack(side="right", padx=10, pady=8)
+
+    if loader not in getattr(clodmain, "MOD_LOADERS", ()):
+        status.configure(text=f"Версия {loader} не грузит моды — нужен Forge/Fabric/NeoForge/Quilt.",
+                         text_color=WARNING)
+
+
 def _cleanup_groups():
     base = os.path.dirname(clodmain.LOG_PATH)
     groups = []
@@ -1812,11 +1921,23 @@ def play_selected():
             launching["active"] = False
             win.after(0, lambda: bottom_status.configure(text="Minecraft запущен", text_color=SUCCESS))
             proc.wait()
+            code = proc.returncode
             elapsed = int((time.time() - start_time) / 60)
             if elapsed > 0:
                 clodmain.add_play_time(entry["folder_name"], elapsed)
             win.after(0, lambda: bottom_status.configure(text="Minecraft закрыт", text_color=TEXT_MUTED))
             win.after(0, refresh_custom_list)
+            if code not in (0, None):
+                # Краш при запуске: если игра пишет о нехватке обязательных
+                # зависимостей, предложим доустановить их с Modrinth.
+                try:
+                    missing = clodmain.find_missing_dependencies(
+                        entry["folder_name"], since=start_time)
+                except Exception:
+                    missing = []
+                if missing:
+                    e = dict(entry)
+                    win.after(0, lambda m=missing, en=e: open_missing_deps(en, m))
         except Exception as e:
             err_msg = str(e)
             win.after(0, lambda m=err_msg: bottom_status.configure(text=f"Ошибка: {m}", text_color=ERROR))
