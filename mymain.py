@@ -1890,11 +1890,114 @@ def open_content_browser(kind, host=None, entry=None):
                              placeholder_text_color=TEXT_MUTED)
     search_entry.pack(side="right", padx=(8, 0))
 
+    # Фильтры карт (категории/сортировка/open-source). Только для вкладки «Карты».
+    map_filter = {"cats": [], "open": False, "sort": "relevance",
+                  "chips": {}, "sort_var": None, "open_var": None}
+    MAP_CATEGORIES = {
+        "datapack": (("adventure", "Приключения"), ("worldgen", "Генерация"),
+                     ("decoration", "Декор"), ("mobs", "Мобы"),
+                     ("game-mechanics", "Механики"), ("minigame", "Мини-игры"),
+                     ("transportation", "Транспорт"), ("utility", "Утилиты")),
+        "modpack": (("adventure", "Приключения"), ("challenging", "Сложные"),
+                    ("combat", "Бой"), ("quests", "Квесты"),
+                    ("multiplayer", "Мультиплеер"), ("magic", "Магия"),
+                    ("technology", "Технологии"), ("optimization", "Оптимизация"),
+                    ("kitchen-sink", "Всё сразу"), ("lightweight", "Лёгкие")),
+    }
+    MAP_SORTS = (("relevance", "По релевантности"), ("downloads", "По скачиваниям"),
+                 ("follows", "По подписчикам"), ("newest", "Новые"),
+                 ("updated", "Обновлённые"))
+    MAP_SORT_KEYS = {label: key for key, label in MAP_SORTS}
+
     if is_map:
         # У Modrinth нет типа «карта»: карты живут как датапаки или сборки.
         map_row = ctk.CTkFrame(cwin, fg_color="transparent")
         map_row.pack(fill="x", padx=24, pady=(6, 0))
         map_btns = {}
+
+        filter_row = ctk.CTkFrame(cwin, fg_color="transparent")
+        filter_row.pack(fill="x", padx=24, pady=(6, 0))
+        ctk.CTkLabel(filter_row, text="Сортировка:", font=MC_FONT_SMALL,
+                     text_color=TEXT_MUTED).pack(side="left", padx=(0, 6))
+        map_filter["sort_var"] = ctk.StringVar(value=MAP_SORTS[0][1])
+
+        def on_sort(choice):
+            map_filter["sort"] = MAP_SORT_KEYS.get(choice, "relevance")
+            _reset()
+
+        ctk.CTkOptionMenu(filter_row, values=[label for _k, label in MAP_SORTS],
+                          variable=map_filter["sort_var"], command=on_sort,
+                          width=190, height=30, corner_radius=0,
+                          fg_color=STONE_DARK, button_color=STONE_LIGHT,
+                          button_hover_color=STONE_BORDER, text_color=TEXT_PRIMARY,
+                          dropdown_fg_color=BG_INPUT, dropdown_hover_color=STONE_DARK,
+                          dropdown_text_color=TEXT_PRIMARY, font=MC_FONT_SMALL,
+                          dropdown_font=MC_FONT_SMALL).pack(side="left")
+        map_filter["open_var"] = ctk.BooleanVar(value=False)
+
+        def on_open_source():
+            map_filter["open"] = bool(map_filter["open_var"].get())
+            _reset()
+
+        ctk.CTkCheckBox(filter_row, text="Open source", variable=map_filter["open_var"],
+                        command=on_open_source, font=MC_FONT_SMALL,
+                        text_color=TEXT_SECONDARY, fg_color=ACCENT,
+                        hover_color=ACCENT_HOVER, checkbox_width=18,
+                        checkbox_height=18, corner_radius=0,
+                        border_width=2).pack(side="left", padx=(16, 0))
+
+        chips = ctk.CTkScrollableFrame(cwin, orientation="horizontal", height=44,
+                                       fg_color="transparent",
+                                       scrollbar_fg_color="transparent",
+                                       scrollbar_button_color=STONE_BORDER,
+                                       scrollbar_button_hover_color=STONE_LIGHT)
+        chips.pack(fill="x", padx=20, pady=(2, 0))
+
+        def paint_chip(key):
+            b = map_filter["chips"].get(key)
+            if b is None:
+                return
+            on = key in map_filter["cats"]
+            b.configure(fg_color=ACCENT if on else STONE_DARK,
+                        hover_color=ACCENT_HOVER if on else STONE_LIGHT)
+
+        def rebuild_chips():
+            for w in chips.winfo_children():
+                w.destroy()
+            map_filter["chips"] = {}
+            valid = {key for key, _label in MAP_CATEGORIES.get(map_type["v"], ())}
+            map_filter["cats"] = [c for c in map_filter["cats"] if c in valid]
+            for key, label in MAP_CATEGORIES.get(map_type["v"], ()):
+                b = _mc_button(chips, text=label, width=118, height=26,
+                               fg_color=STONE_DARK, hover_color=STONE_LIGHT,
+                               text_color=TEXT_SECONDARY, font=MC_FONT_SMALL,
+                               command=lambda k=key: toggle_cat(k))
+                b.pack(side="left", padx=(0, 6), pady=4)
+                map_filter["chips"][key] = b
+                paint_chip(key)
+
+        def toggle_cat(key):
+            if key in map_filter["cats"]:
+                map_filter["cats"].remove(key)
+            else:
+                map_filter["cats"].append(key)
+            paint_chip(key)
+            _reset()
+
+        def reset_filters():
+            map_filter["cats"].clear()
+            map_filter["open"] = False
+            map_filter["open_var"].set(False)
+            map_filter["sort"] = "relevance"
+            map_filter["sort_var"].set(MAP_SORTS[0][1])
+            for key in map_filter["chips"]:
+                paint_chip(key)
+            _reset()
+
+        _mc_button(filter_row, text="Сбросить фильтры", width=160, height=30,
+                   fg_color=STONE_DARK, hover_color=STONE_LIGHT,
+                   text_color=TEXT_SECONDARY, font=MC_FONT_SMALL,
+                   command=reset_filters).pack(side="right")
 
         def set_map_type(t):
             if map_type["v"] == t:
@@ -1903,6 +2006,7 @@ def open_content_browser(kind, host=None, entry=None):
             for k, b in map_btns.items():
                 b.configure(fg_color=ACCENT if k == t else STONE_DARK,
                             hover_color=ACCENT_HOVER if k == t else STONE_LIGHT)
+            rebuild_chips()
             _reset()
 
         for t, label in (("datapack", "📜 Датапак-карты"), ("modpack", "📦 Сборки-карты")):
@@ -1913,6 +2017,7 @@ def open_content_browser(kind, host=None, entry=None):
                            command=lambda t=t: set_map_type(t))
             b.pack(side="left", padx=(0, 8))
             map_btns[t] = b
+        rebuild_chips()
         search_entry.insert(0, "map")
 
     engine = clodmain._get_engine()
@@ -1994,7 +2099,8 @@ def open_content_browser(kind, host=None, entry=None):
 
     PER_PAGE = 20
     feed = {"offset": 0, "items": [], "loading": False, "done": False,
-            "query": "", "index": "downloads", "gen": 0, "foot": None}
+            "query": "", "index": "downloads", "gen": 0, "foot": None,
+            "cats": [], "open": False}
     result_btns = {}
     installed_ids = {"v": set()}
 
@@ -2322,6 +2428,7 @@ def open_content_browser(kind, host=None, entry=None):
         feed["loading"] = True
         gen = feed["gen"]
         q, index, offset = feed["query"], feed["index"], feed["offset"]
+        cats, open_source = list(feed["cats"]), feed["open"]
         _footer("Загрузка…")
 
         def worker():
@@ -2333,7 +2440,8 @@ def open_content_browser(kind, host=None, entry=None):
                 hits = clodmain.search_mods_modrinth(
                     q, loader=mod_loader, mc=mc or None,
                     limit=PER_PAGE, offset=offset, index=index,
-                    project_type=project_type)
+                    project_type=project_type, categories=cats,
+                    open_source=open_source)
             except Exception as e:
                 hits, err = [], str(e)
 
@@ -2352,7 +2460,14 @@ def open_content_browser(kind, host=None, entry=None):
     def _reset():
         feed["gen"] += 1
         feed["query"] = search_entry.get().strip()
-        feed["index"] = "relevance" if feed["query"] else "downloads"
+        if is_map:
+            feed["index"] = map_filter["sort"]
+            feed["cats"] = list(map_filter["cats"])
+            feed["open"] = bool(map_filter["open"])
+        else:
+            feed["index"] = "relevance" if feed["query"] else "downloads"
+            feed["cats"] = []
+            feed["open"] = False
         feed["offset"] = 0
         feed["items"] = []
         feed["loading"] = False

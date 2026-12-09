@@ -1445,13 +1445,26 @@ class ModManager:
 
     def search_modrinth(self, query: str, loader: str | None = None, mc: str | None = None,
                         limit: int = 20, offset: int = 0, project_type: str = "mod",
-                        index: str = "relevance") -> list[dict]:
-        """`GET /v2/search`. Фасеты: `project_type`, `categories`(лоадер), `versions`(mc)."""
-        facets = [[f"project_type:{project_type}"]]
-        if loader and loader != "vanilla":
-            facets.append([f"categories:{loader}"])
+                        index: str = "relevance", categories: list[str] | None = None,
+                        open_source: bool = False) -> list[dict]:
+        """`GET /v2/search`. Фасеты: тип, категории, версия MC, open-source.
+
+        У Modrinth нет `project_type=datapack`: датапак — это мод с лоадером
+        `datapack`, поэтому фильтруем по `categories:datapack`.
+        """
+        if project_type == "datapack":
+            facets = [["categories:datapack"]]
+        else:
+            facets = [[f"project_type:{project_type}"]]
+            if loader and loader != "vanilla":
+                facets.append([f"categories:{loader}"])
+        for cat in categories or []:
+            if cat and cat != "datapack":
+                facets.append([f"categories:{cat}"])
         if mc:
             facets.append([f"versions:{mc}"])
+        if open_source:
+            facets.append(["open_source:true"])
         params = {"query": query or "", "limit": int(limit), "offset": int(offset),
                   "index": index, "facets": json.dumps(facets)}
         url = MODRINTH_API + "/search?" + urllib.parse.urlencode(params)
@@ -2587,10 +2600,13 @@ def add_play_time(name: str, minutes: int) -> None:
 
 def search_mods_modrinth(query: str, loader: str | None = None, mc: str | None = None,
                          limit: int = 20, offset: int = 0, index: str = "relevance",
-                         project_type: str = "mod") -> list[dict]:
+                         project_type: str = "mod", categories: list[str] | None = None,
+                         open_source: bool = False) -> list[dict]:
     return _get_engine().mods.search_modrinth(query, loader=loader, mc=mc, limit=limit,
                                               offset=offset, index=index,
-                                              project_type=project_type)
+                                              project_type=project_type,
+                                              categories=categories,
+                                              open_source=open_source)
 
 
 def modrinth_versions(project: str, loader: str | None = None, mc: str | None = None) -> list[dict]:
