@@ -1893,7 +1893,7 @@ def open_content_browser(kind, host=None, entry=None):
 
     # Фильтры карт (категории/сортировка/open-source). Только для вкладки «Карты».
     map_filter = {"cats": [], "open": False, "sort": "relevance",
-                  "chips": {}, "sort_var": None, "open_var": None}
+                  "chips": {}, "sort_btns": {}, "open_var": None}
     # Карты на Modrinth - только сборки, поэтому категории модпаков.
     MAP_CATEGORIES = (("adventure", "Приключения"), ("challenging", "Сложные"),
                       ("combat", "Бой"), ("quests", "Квесты"),
@@ -1903,38 +1903,27 @@ def open_content_browser(kind, host=None, entry=None):
     MAP_SORTS = (("relevance", "По релевантности"), ("downloads", "По скачиваниям"),
                  ("follows", "По подписчикам"), ("newest", "Новые"),
                  ("updated", "Обновлённые"))
-    MAP_SORT_KEYS = {label: key for key, label in MAP_SORTS}
 
     if is_map:
         # У Modrinth нет типа «карта»: карты - это сборки (.mrpack).
-        ctk.CTkLabel(hdr, text="Сортировка:", font=MC_FONT_SMALL,
-                     text_color=TEXT_MUTED).pack(side="left", padx=(0, 6))
-        map_filter["sort_var"] = ctk.StringVar(value=MAP_SORTS[0][1])
-
-        def on_sort(choice):
-            map_filter["sort"] = MAP_SORT_KEYS.get(choice, "relevance")
-            _reset()
-
-        ctk.CTkOptionMenu(hdr, values=[label for _k, label in MAP_SORTS],
-                          variable=map_filter["sort_var"], command=on_sort,
-                          width=190, height=34, corner_radius=0,
-                          fg_color=STONE_DARK, button_color=STONE_LIGHT,
-                          button_hover_color=STONE_BORDER, text_color=TEXT_PRIMARY,
-                          dropdown_fg_color=BG_INPUT, dropdown_hover_color=STONE_DARK,
-                          dropdown_text_color=TEXT_PRIMARY, font=MC_FONT_SMALL,
-                          dropdown_font=MC_FONT_SMALL).pack(side="left")
         map_filter["open_var"] = ctk.BooleanVar(value=False)
 
         def on_open_source():
             map_filter["open"] = bool(map_filter["open_var"].get())
             _reset()
 
-        ctk.CTkCheckBox(hdr, text="Open source", variable=map_filter["open_var"],
-                        command=on_open_source, font=MC_FONT_SMALL,
-                        text_color=TEXT_SECONDARY, fg_color=ACCENT,
-                        hover_color=ACCENT_HOVER, checkbox_width=18,
-                        checkbox_height=18, corner_radius=0,
-                        border_width=2).pack(side="left", padx=(16, 0))
+        def paint_sort():
+            for key, b in map_filter["sort_btns"].items():
+                on = key == map_filter["sort"]
+                b.configure(fg_color=ACCENT if on else STONE_DARK,
+                            hover_color=ACCENT_HOVER if on else STONE_LIGHT)
+
+        def set_sort(key):
+            if map_filter["sort"] == key:
+                return
+            map_filter["sort"] = key
+            paint_sort()
+            _reset()
 
         chips_row = ctk.CTkFrame(cwin, fg_color="transparent")
         chips_row.pack(fill="x", padx=24, pady=(6, 0))
@@ -1974,7 +1963,7 @@ def open_content_browser(kind, host=None, entry=None):
             map_filter["open"] = False
             map_filter["open_var"].set(False)
             map_filter["sort"] = "relevance"
-            map_filter["sort_var"].set(MAP_SORTS[0][1])
+            paint_sort()
             for key in map_filter["chips"]:
                 paint_chip(key)
             _reset()
@@ -1983,6 +1972,12 @@ def open_content_browser(kind, host=None, entry=None):
                    fg_color=STONE_DARK, hover_color=STONE_LIGHT,
                    text_color=TEXT_SECONDARY, font=MC_FONT_SMALL,
                    command=reset_filters).pack(side="right", padx=(8, 0))
+        ctk.CTkCheckBox(chips_row, text="Open source", variable=map_filter["open_var"],
+                        command=on_open_source, font=MC_FONT_SMALL,
+                        text_color=TEXT_SECONDARY, fg_color=ACCENT,
+                        hover_color=ACCENT_HOVER, checkbox_width=18,
+                        checkbox_height=18, corner_radius=0,
+                        border_width=2).pack(side="right", padx=(8, 0))
         search_entry.insert(0, "map")
 
     engine = clodmain._get_engine()
@@ -2057,10 +2052,24 @@ def open_content_browser(kind, host=None, entry=None):
     right = ctk.CTkFrame(main, fg_color=BG_INPUT, corner_radius=0,
                         border_width=1, border_color=STONE_BORDER)
     right.grid(row=1, column=0, sticky="nsew")
-    right.grid_rowconfigure(1, weight=1)
+    right.grid_rowconfigure(1, weight=1, minsize=190)
     right.grid_columnconfigure(0, weight=1)
-    ctk.CTkLabel(right, text="РЕЗУЛЬТАТЫ", font=MC_FONT_SMALL,
-                 text_color=TEXT_MUTED).grid(row=0, column=0, sticky="w", padx=8, pady=(8, 4))
+    res_head = ctk.CTkFrame(right, fg_color="transparent")
+    res_head.grid(row=0, column=0, sticky="ew", padx=8, pady=(6, 4))
+    ctk.CTkLabel(res_head, text="РЕЗУЛЬТАТЫ", font=MC_FONT_SMALL,
+                 text_color=TEXT_MUTED).pack(side="left")
+    if is_map:
+        # Сортировка - рядом с результатами, обычными кнопками (без попапа,
+        # который у CTkOptionMenu открывался в левом верхнем углу).
+        for key, label in reversed(MAP_SORTS):
+            b = _mc_button(res_head, text=label, width=104, height=24,
+                           fg_color=ACCENT if key == map_filter["sort"] else STONE_DARK,
+                           hover_color=(ACCENT_HOVER if key == map_filter["sort"]
+                                        else STONE_LIGHT),
+                           text_color=TEXT_PRIMARY, font=MC_FONT_SMALL,
+                           command=lambda k=key: set_sort(k))
+            b.pack(side="right", padx=(4, 0))
+            map_filter["sort_btns"][key] = b
     results = ctk.CTkScrollableFrame(right, fg_color="transparent",
                                     scrollbar_button_color=STONE_BORDER,
                                     scrollbar_button_hover_color=STONE_LIGHT)
@@ -2211,7 +2220,7 @@ def open_content_browser(kind, host=None, entry=None):
         body_text = (_strip_md((proj or {}).get("body") or "") or desc)[:6000]
         _description_block(info, body_text, pid, cwin, status_lbl,
                             translate_cache, selected_pid,
-                            height=160, font_size=13).pack(fill="both", expand=True)
+                            height=96, font_size=13).pack(fill="both", expand=True)
         _swap_hero(content)
         for k in list(img_refs):
             if k.startswith("hero:res:") and k != f"hero:res:{pid}":
@@ -2347,14 +2356,14 @@ def open_content_browser(kind, host=None, entry=None):
             pid = h.get("project_id") or h.get("slug")
             row = ctk.CTkFrame(results, fg_color=BG_CARD, corner_radius=0,
                                border_width=1, border_color=STONE_BORDER)
-            row.pack(fill="x", padx=2, pady=3)
+            row.pack(fill="x", padx=2, pady=2)
             row._pid = pid
             icon = ctk.CTkLabel(row, text="", width=30, height=30)
-            icon.pack(side="left", padx=(6, 6), pady=6)
+            icon.pack(side="left", padx=(6, 6), pady=4)
             _load_remote_image(h.get("icon_url"), (30, 30), icon, cwin, img_refs,
                                f"row:res:{start + i}")
             box = ctk.CTkFrame(row, fg_color="transparent")
-            box.pack(side="left", fill="x", expand=True, pady=5)
+            box.pack(side="left", fill="x", expand=True, pady=3)
             title_lbl = ctk.CTkLabel(box, text=_short(h.get("title") or h.get("slug") or pid, 44),
                                     font=MC_FONT_SMALL, text_color=TEXT_PRIMARY,
                                     anchor="w")
