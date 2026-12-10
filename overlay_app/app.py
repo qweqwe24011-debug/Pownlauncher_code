@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout,
 
 from . import theme
 from .browser import BrowserPage
+from .gamewindow import focus_game_window
 from .hotkey import HotkeyListener
 from .settings import DEFAULT_HOTKEY, DEFAULT_OPACITY, StateStore
 from .widgets import (AlarmPage, CalculatorPage, ClockPage, NotesPage,
@@ -76,6 +77,8 @@ class OverlayWindow(QWidget):
                             Qt.WindowType.WindowStaysOnTopHint |
                             Qt.WindowType.Tool)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        # show() не должен забирать фокус: иначе полноэкранная игра сворачивается.
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._backdrop_alpha = int(max(0.15, min(1.0, opts.opacity)) * 255)
         self._last_toggle = 0.0
@@ -109,7 +112,7 @@ class OverlayWindow(QWidget):
         self.panel = QFrame()
         self.panel.setObjectName("panel")
         self.panel.setMaximumSize(1100, 740)
-        self.panel.setMinimumSize(720, 460)
+        self.panel.setMinimumSize(820, 480)
         row.addWidget(self.panel, 6)
         row.addStretch(1)
         outer.addStretch(1)
@@ -126,27 +129,23 @@ class OverlayWindow(QWidget):
         tb = QHBoxLayout(self.topbar)
         tb.setContentsMargins(14, 8, 14, 8)
         tb.setSpacing(6)
-        logo = QLabel("⛏ Pownlauncher")
-        logo.setObjectName("title")
+        logo = QLabel("⛏")
+        logo.setObjectName("logo")
+        logo.setToolTip("Pownlauncher Overlay")
         tb.addWidget(logo)
-        tb.addSpacing(10)
+        tb.addSpacing(6)
 
         self.stack = QStackedWidget()
         self.group = QButtonGroup(self)
         self.group.setExclusive(True)
         for i, (icon, label) in enumerate(self.PAGES):
-            b = QPushButton(icon)
+            b = QPushButton(f"{icon} {label}")
             b.setObjectName("tab")
             b.setCheckable(True)
-            b.setFixedSize(42, 30)
-            b.setToolTip(label)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
             self.group.addButton(b, i)
             b.clicked.connect(lambda _checked=False, idx=i: self._select(idx))
             tb.addWidget(b)
-        self.page_title = QLabel("")
-        self.page_title.setObjectName("page_title")
-        tb.addSpacing(8)
-        tb.addWidget(self.page_title)
         tb.addStretch(1)
         if not self._hotkey_ok:
             hint = QLabel("⚠ глобальная клавиша недоступна")
@@ -155,7 +154,7 @@ class OverlayWindow(QWidget):
         close_btn = QPushButton("✕")
         close_btn.setFixedWidth(34)
         close_btn.setToolTip(f"Скрыть оверлей ({self.opts.hotkey} / Esc)")
-        close_btn.clicked.connect(self.hide)
+        close_btn.clicked.connect(self.hide_overlay)
         tb.addWidget(close_btn)
         pl.addWidget(self.topbar)
 
@@ -171,7 +170,12 @@ class OverlayWindow(QWidget):
         def save(key):
             return lambda value: self.state.set(key, value)
 
-        self.browser = BrowserPage(os.path.join(base, "overlay_browser"))
+        self._base_dir = base
+        self.browser = None
+        # Браузер (QtWebEngine) самый тяжёлый: создаём его лениво,
+        # только когда вкладка реально открыта.
+        self._browser_placeholder = QWidget()
+        self.stack.addWidget(self._browser_placeholder)
         self.calc = CalculatorPage()
         self.todo = TodoPage(on_save=save("todo"))
         self.todo.load(self.state.get("todo", []))
@@ -183,8 +187,8 @@ class OverlayWindow(QWidget):
         self.clock = ClockPage()
         self.alarm = AlarmPage(on_save=save("alarm"))
         self.alarm.load(self.state.get("alarm", {}))
-        for page in (self.browser, self.calc, self.todo, self.timer,
-                     self.notes, self.clock, self.alarm):
+        for page in (self.calc, self.todo, self.timer, self.notes,
+                     self.clock, self.alarm):
             self.stack.addWidget(page)
 
         try:
@@ -193,21 +197,37 @@ class OverlayWindow(QWidget):
             last = 0
         last = max(0, min(last, self.stack.count() - 1))
         self.group.button(last).setChecked(True)
-        self.stack.setCurrentIndex(last)
-        self.page_title.setText(self.PAGES[last][1])
+        self._select(last)
+
+    def _ensure_browser(self):
+        if self.browser is not None:
+            return
+        self.browser = BrowserPage(os.path.join(self._base_dir, "overlay_browser"))
+        self.stack.insertWidget(0, self.browser)
+        self.stack.removeWidget(self._browser_placeholder)
+        self._browser_placeholder.deleteLater()
 
     def _select(self, index: int):
+        if index == 0:
+            self._ensure_browser()
         self.stack.setCurrentIndex(index)
-        self.page_title.setText(self.PAGES[index][1])
         self.state.set("last_tab", index)
 
     # ---------- показ/скрытие ----------
 
     def show_overlay(self):
-        self.showFullScreen()
+        screen = self.screen() or QApplication.primaryScreen()
+        if screen is not None:
+            self.setGeometry(screen.geometry())
+        self.show()
         self.raise_()
-        self.activateWindow()
-        self.setFocus()
+        # Фокус намеренно не забираем (см. WA_ShowWithoutActivating):
+        # клик по оверлею активирует его сам, а игра не сворачивается.
+
+    def hide_overlay(self):
+        self.hide()
+        # Вернуть игру на место, если она свернулась/потеряла фокус.
+        QTimer.singleShot(120, lambda: focus_game_window(self.opts.game_pid))
 
     def toggle(self):
         now = time.monotonic()
@@ -216,13 +236,13 @@ class OverlayWindow(QWidget):
             return
         self._last_toggle = now
         if self.isVisible():
-            self.hide()
+            self.hide_overlay()
         else:
             self.show_overlay()
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_Escape:
-            self.hide()
+            self.hide_overlay()
             return
         super().keyPressEvent(event)
 
@@ -232,7 +252,7 @@ class OverlayWindow(QWidget):
         except Exception:
             inside = True
         if not inside:
-            self.hide()
+            self.hide_overlay()
             return
         super().mousePressEvent(event)
 

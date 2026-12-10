@@ -61,13 +61,13 @@ class CalculatorPage(QWidget):
 
         self.expr = QLineEdit()
         self.expr.setPlaceholderText("Выражение: 2*(3+4), sqrt(16), pi*2…")
-        self.expr.setFont(theme.font(18))
+        self.expr.setFont(theme.mono(18))
         self.expr.returnPressed.connect(self.calculate)
         lay.addWidget(self.expr)
 
         self.result = QLabel("0")
         self.result.setObjectName("accent")
-        self.result.setFont(theme.font(28, True))
+        self.result.setFont(theme.mono(28, True))
         lay.addWidget(self.result)
 
         row = QHBoxLayout()
@@ -220,14 +220,14 @@ class TimerPage(QWidget):
 
         self.label = QLabel("00:00")
         self.label.setObjectName("big")
-        self.label.setFont(theme.font(56, True))
+        self.label.setFont(theme.mono(56, True))
         self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(self.label)
 
         self.input = QLineEdit("05:00")
         self.input.setPlaceholderText("MM:SS или HH:MM:SS")
         self.input.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.input.setFont(theme.font(18))
+        self.input.setFont(theme.mono(18))
         lay.addWidget(self.input)
 
         row = QHBoxLayout()
@@ -321,7 +321,7 @@ class ClockPage(QWidget):
         lay.addStretch(1)
         self.time_lbl = QLabel("")
         self.time_lbl.setObjectName("big")
-        self.time_lbl.setFont(theme.font(72, True))
+        self.time_lbl.setFont(theme.mono(72, True))
         self.time_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.date_lbl = QLabel("")
         self.date_lbl.setObjectName("muted")
@@ -363,7 +363,7 @@ class AlarmPage(QWidget):
         row = QHBoxLayout()
         self.time_edit = QTimeEdit()
         self.time_edit.setDisplayFormat("HH:mm")
-        self.time_edit.setFont(theme.font(28))
+        self.time_edit.setFont(theme.mono(28))
         self.time_edit.timeChanged.connect(lambda *_: self.save())
         row.addWidget(self.time_edit)
         self.enabled = QCheckBox("Включить")

@@ -1,4 +1,4 @@
-"""Палитра и общий стиль оверлея (в тон лаунчеру)."""
+"""Палитра и общий стиль оверлея (в тон лаунчеру, но современнее)."""
 from __future__ import annotations
 
 from PySide6.QtGui import QFont
@@ -14,6 +14,7 @@ STONE_BORDER = "#3B3B3B"
 
 ACCENT = "#728F24"
 ACCENT_HOVER = "#75932E"
+ACCENT_TEXT = "#101408"
 
 DANGER = "#ff0000"
 DANGER_HOVER = "#B02020"
@@ -25,16 +26,27 @@ TEXT_PRIMARY = "#E5E0D0"
 TEXT_SECONDARY = "#A0A0A0"
 TEXT_MUTED = "#7A7A7A"
 
-FONT_FAMILY = '"Consolas", "DejaVu Sans Mono", monospace'
+FONT_FAMILY = ('"Inter", "Segoe UI", "Ubuntu", "Cantarell", '
+               '"Noto Sans", sans-serif')
 
 
 def font(size: int = 13, bold: bool = False) -> QFont:
-    """Моноширинный шрифт с фолбэком (Consolas есть на Windows)."""
+    """Шрифт интерфейса с фолбэком на системный sans."""
+    f = QFont("Inter")
+    f.setStyleHint(QFont.StyleHint.SansSerif)
+    f.setPointSize(size)
+    f.setBold(bold)
+    return f
+
+
+def mono(size: int = 13, bold: bool = False) -> QFont:
+    """Моноширинный шрифт для времени, выражений и т.п."""
     f = QFont("Consolas")
     f.setStyleHint(QFont.StyleHint.Monospace)
     f.setPointSize(size)
     f.setBold(bold)
     return f
+
 
 STYLE = f"""
 * {{
@@ -46,96 +58,103 @@ QWidget {{
     color: {TEXT_PRIMARY};
 }}
 QFrame#panel {{
-    background: rgba(30, 30, 32, 235);
-    border: 1px solid rgba(255, 255, 255, 30);
-    border-radius: 14px;
+    background: rgba(18, 20, 24, 244);
+    border: 1px solid rgba(255, 255, 255, 26);
+    border-radius: 18px;
 }}
 QFrame#topbar {{
     background: transparent;
-    border-bottom: 1px solid rgba(255, 255, 255, 22);
+    border-bottom: 1px solid rgba(255, 255, 255, 14);
 }}
 QLabel {{
     background: transparent;
 }}
+QLabel#logo {{
+    font-size: 20px;
+}}
 QLabel#title {{
     font-size: 17px;
-    font-weight: bold;
+    font-weight: 700;
 }}
 QLabel#muted {{
     color: {TEXT_MUTED};
 }}
-QLabel#page_title {{
-    color: {TEXT_PRIMARY};
-    font-weight: bold;
-    font-size: 15px;
-}}
 QLabel#big {{
     font-size: 34px;
-    font-weight: bold;
-    color: {TEXT_PRIMARY};
+    font-weight: 700;
 }}
 QLabel#accent {{
-    color: {ACCENT};
-    font-weight: bold;
+    color: #9DCC35;
+    font-weight: 700;
 }}
 QPushButton {{
-    background: {STONE_DARK};
+    background: rgba(255, 255, 255, 10);
     color: {TEXT_PRIMARY};
     border: none;
-    border-radius: 4px;
-    padding: 7px 12px;
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-weight: 600;
 }}
 QPushButton:hover {{
-    background: {STONE_LIGHT};
+    background: rgba(255, 255, 255, 22);
 }}
 QPushButton:pressed {{
     background: {ACCENT};
 }}
 QPushButton:checked {{
     background: {ACCENT};
+    color: {ACCENT_TEXT};
 }}
 QPushButton#accent {{
     background: {ACCENT};
+    color: {ACCENT_TEXT};
 }}
 QPushButton#accent:hover {{
     background: {ACCENT_HOVER};
 }}
 QPushButton#danger {{
-    background: {DANGER};
+    background: rgba(255, 60, 60, 190);
 }}
 QPushButton#danger:hover {{
     background: {DANGER_HOVER};
 }}
 QPushButton#tab {{
-    padding: 4px;
-    font-size: 15px;
+    padding: 7px 12px;
+    border-radius: 9px;
     background: transparent;
-    border-radius: 6px;
+    color: {TEXT_SECONDARY};
+    font-weight: 600;
 }}
 QPushButton#tab:hover {{
-    background: {STONE_DARK};
+    background: rgba(255, 255, 255, 12);
+    color: {TEXT_PRIMARY};
 }}
 QPushButton#tab:checked {{
     background: {ACCENT};
+    color: {ACCENT_TEXT};
 }}
 QLineEdit, QPlainTextEdit, QTextEdit, QListWidget, QTimeEdit, QSpinBox,
 QComboBox {{
-    background: {BG_INPUT};
+    background: rgba(255, 255, 255, 6);
     color: {TEXT_PRIMARY};
-    border: 2px solid {STONE_BORDER};
-    border-radius: 4px;
-    padding: 6px;
+    border: 1px solid rgba(255, 255, 255, 18);
+    border-radius: 8px;
+    padding: 8px 10px;
     selection-background-color: {ACCENT};
 }}
 QLineEdit:focus, QPlainTextEdit:focus, QListWidget:focus {{
     border-color: {ACCENT};
 }}
+QListWidget {{
+    background: rgba(0, 0, 0, 80);
+}}
 QListWidget::item {{
-    padding: 6px;
+    padding: 8px;
+    border-radius: 6px;
 }}
 QListWidget::item:selected {{
     background: {ACCENT};
-    color: {TEXT_PRIMARY};
+    color: {ACCENT_TEXT};
 }}
 QCheckBox {{
     background: transparent;
@@ -144,59 +163,74 @@ QCheckBox {{
 QCheckBox::indicator {{
     width: 16px;
     height: 16px;
-    border: 2px solid {STONE_BORDER};
-    background: {BG_INPUT};
+    border: 1px solid rgba(255, 255, 255, 40);
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 8);
 }}
 QCheckBox::indicator:checked {{
     background: {ACCENT};
+    border-color: {ACCENT};
 }}
 QTabWidget::pane {{
-    border: 2px solid {STONE_BORDER};
-    top: -2px;
+    border: 1px solid rgba(255, 255, 255, 18);
+    border-radius: 8px;
+    top: -1px;
 }}
 QTabBar::tab {{
-    background: {STONE_DARK};
+    background: rgba(255, 255, 255, 8);
     color: {TEXT_PRIMARY};
-    padding: 6px 12px;
+    padding: 7px 12px;
     border: none;
-    margin-right: 2px;
+    border-radius: 6px;
+    margin-right: 4px;
 }}
 QTabBar::tab:selected {{
     background: {ACCENT};
+    color: {ACCENT_TEXT};
 }}
 QScrollBar:vertical {{
-    background: {BG_INPUT};
+    background: transparent;
     width: 12px;
     margin: 0;
 }}
 QScrollBar::handle:vertical {{
-    background: {STONE_DARK};
+    background: rgba(255, 255, 255, 40);
+    border-radius: 6px;
     min-height: 24px;
 }}
 QScrollBar::handle:vertical:hover {{
-    background: {STONE_LIGHT};
+    background: rgba(255, 255, 255, 70);
 }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
     height: 0;
 }}
 QScrollBar:horizontal {{
-    background: {BG_INPUT};
+    background: transparent;
     height: 12px;
     margin: 0;
 }}
 QScrollBar::handle:horizontal {{
-    background: {STONE_DARK};
+    background: rgba(255, 255, 255, 40);
+    border-radius: 6px;
     min-width: 24px;
 }}
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{
     width: 0;
 }}
 QProgressBar {{
-    background: {BG_INPUT};
-    border: 2px solid {STONE_BORDER};
+    background: rgba(255, 255, 255, 8);
+    border: 1px solid rgba(255, 255, 255, 18);
+    border-radius: 6px;
     text-align: center;
 }}
 QProgressBar::chunk {{
     background: {ACCENT};
+    border-radius: 5px;
+}}
+QToolTip {{
+    background: #111317;
+    color: {TEXT_PRIMARY};
+    border: 1px solid rgba(255, 255, 255, 24);
+    padding: 4px;
 }}
 """
