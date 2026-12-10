@@ -5,7 +5,7 @@ import json
 import os
 
 DEFAULT_HOTKEY = "Ctrl+Shift+O"
-DEFAULT_OPACITY = 0.85
+DEFAULT_OPACITY = 0.5
 
 
 class StateStore:

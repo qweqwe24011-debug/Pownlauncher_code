@@ -3,56 +3,81 @@ from __future__ import annotations
 
 from PySide6.QtCore import QObject, Signal
 
-_MODS = {"ctrl": "<ctrl>", "control": "<ctrl>", "shift": "<shift>",
-         "alt": "<alt>", "win": "<cmd>", "cmd": "<cmd>", "super": "<cmd>"}
-_KEYS = {"enter": "<enter>", "return": "<enter>", "space": "<space>",
-         "tab": "<tab>", "esc": "<esc>", "escape": "<esc>",
-         "backspace": "<backspace>", "delete": "<delete>", "insert": "<insert>",
-         "home": "<home>", "end": "<end>", "pageup": "<page_up>",
-         "pagedown": "<page_down>", "up": "<up>", "down": "<down>",
-         "left": "<left>", "right": "<right>"}
+_ALIASES = {
+    "ctrl": "ctrl", "control": "ctrl",
+    "shift": "shift",
+    "alt": "alt",
+    "win": "cmd", "cmd": "cmd", "super": "cmd", "meta": "cmd",
+    "esc": "esc", "escape": "esc",
+    "enter": "enter", "return": "enter",
+    "pageup": "page_up", "pagedown": "page_down",
+    "backspace": "backspace", "delete": "delete", "insert": "insert",
+    "space": "space", "tab": "tab",
+}
 
 
-def to_pynput(combo: str) -> str:
-    """'Ctrl+Shift+O' -> '<ctrl>+<shift>+o' (формат pynput)."""
-    parts = []
+def parse_combo(combo: str) -> frozenset[str]:
+    """'Ctrl+Shift+O' -> {'ctrl', 'shift', 'o'} (регистр и алиасы нормализуются)."""
+    out = set()
     for raw in (combo or "").split("+"):
         p = raw.strip().lower()
         if not p:
             continue
-        if p in _MODS:
-            parts.append(_MODS[p])
-        elif p in _KEYS:
-            parts.append(_KEYS[p])
-        elif len(p) == 1:
-            parts.append(p)
-        elif p.startswith("f") and p[1:].isdigit():
-            parts.append(f"<{p}>")
-        else:
-            parts.append(f"<{p}>")
-    return "+".join(parts)
+        out.add(_ALIASES.get(p, p))
+    return frozenset(out)
+
+
+def _norm(key) -> str:
+    """pynput-клавиша -> короткое имя ('ctrl', 'shift', 'o', 'f5', ...)."""
+    from pynput.keyboard import KeyCode
+    if isinstance(key, KeyCode):
+        if key.char:
+            return key.char.lower()
+        return f"vk{key.vk}"
+    name = getattr(key, "name", None)
+    if name:
+        return _ALIASES.get(name.lower(), name.lower())
+    return str(key).lower()
 
 
 class HotkeyListener(QObject):
-    """Слушает глобальную комбинацию в отдельном потоке pynput."""
+    """Слушает глобальную комбинацию в отдельном потоке pynput.
+
+    Своя логика вместо GlobalHotKeys: та сравнивает клавиши строго
+    с учётом регистра, поэтому Ctrl+Shift+O не срабатывала.
+    """
 
     triggered = Signal()
 
     def __init__(self, combo: str, parent=None):
         super().__init__(parent)
         self.combo = combo
+        self.target = parse_combo(combo)
+        self._pressed: set[str] = set()
         self._listener = None
         self.error = ""
 
+    def _on_press(self, key):
+        k = _norm(key)
+        if k in self._pressed:
+            return
+        self._pressed.add(k)
+        if self.target and self._pressed == set(self.target):
+            self.triggered.emit()
+
+    def _on_release(self, key):
+        self._pressed.discard(_norm(key))
+
     def start(self) -> bool:
-        seq = to_pynput(self.combo)
-        if not seq:
+        if not self.target:
             self.error = "пустая комбинация"
             return False
         try:
             from pynput import keyboard
-            self._listener = keyboard.GlobalHotKeys({seq: self.triggered.emit})
+            self._listener = keyboard.Listener(on_press=self._on_press,
+                                               on_release=self._on_release)
             self._listener.start()
+            self._pressed.clear()
             return True
         except Exception as e:  # Wayland, нет дисплея, нет прав и т.п.
             self._listener = None

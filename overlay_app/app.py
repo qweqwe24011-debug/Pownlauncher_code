@@ -5,8 +5,8 @@ import argparse
 import os
 import sys
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtCore import QLockFile, Qt, QTimer
+from PySide6.QtGui import QColor, QKeySequence, QPainter, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout,
                                QLabel, QPushButton, QStackedWidget, QVBoxLayout,
                                QWidget)
@@ -76,7 +76,7 @@ class OverlayWindow(QWidget):
                             Qt.WindowType.Tool)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self._backdrop_alpha = int(max(0.15, min(1.0, opts.opacity)) * 200)
+        self._backdrop_alpha = int(max(0.15, min(1.0, opts.opacity)) * 255)
 
         self._pid_timer = QTimer(self)
         self._pid_timer.timeout.connect(self._check_game)
@@ -89,70 +89,73 @@ class OverlayWindow(QWidget):
 
         self._build()
 
+        if not self._hotkey_ok:
+            # Глобальная клавиша не зарегистрировалась (Wayland и т.п.) —
+            # хотя бы локальная, чтобы оверлей можно было закрыть.
+            self._local_shortcut = QShortcut(QKeySequence(self.opts.hotkey), self)
+            self._local_shortcut.activated.connect(self.toggle)
+
     # ---------- построение интерфейса ----------
 
     def _build(self):
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(32, 24, 32, 24)
+        outer.setContentsMargins(24, 16, 24, 24)
+        outer.setSpacing(0)
 
-        row = QHBoxLayout()
-        row.addStretch(1)
+        # Прозрачная «сцена»: игра видна вокруг и между элементами.
         self.panel = QFrame()
         self.panel.setObjectName("panel")
-        self.panel.setMaximumSize(1240, 820)
-        self.panel.setMinimumSize(880, 520)
-        row.addWidget(self.panel, 8)
-        row.addStretch(1)
-        outer.addStretch(1)
-        outer.addLayout(row, 8)
-        outer.addStretch(1)
+        outer.addWidget(self.panel)
 
         pl = QVBoxLayout(self.panel)
         pl.setContentsMargins(0, 0, 0, 0)
-        pl.setSpacing(0)
+        pl.setSpacing(10)
 
-        header = QFrame()
-        header.setObjectName("header")
-        hl = QHBoxLayout(header)
-        hl.setContentsMargins(16, 10, 16, 10)
-        title = QLabel("Pownlauncher · Оверлей")
-        title.setObjectName("title")
-        hl.addWidget(title)
-        hl.addStretch(1)
-        hint = QLabel(f"{self.opts.hotkey} · показать/скрыть" if self._hotkey_ok
-                      else "горячая клавиша недоступна")
-        hint.setObjectName("muted")
-        hl.addWidget(hint)
-        close_btn = QPushButton("✕")
-        close_btn.setFixedWidth(34)
-        close_btn.setToolTip("Скрыть оверлей (Esc)")
-        close_btn.clicked.connect(self.hide)
-        hl.addWidget(close_btn)
-        pl.addWidget(header)
+        # Сверху плашка с выбором вкладок (как в Steam).
+        self.topbar = QFrame()
+        self.topbar.setObjectName("topbar")
+        tb = QHBoxLayout(self.topbar)
+        tb.setContentsMargins(14, 8, 14, 8)
+        tb.setSpacing(6)
+        logo = QLabel("⛏ Pownlauncher")
+        logo.setObjectName("title")
+        tb.addWidget(logo)
+        tb.addSpacing(10)
 
-        body = QHBoxLayout()
-        body.setContentsMargins(0, 0, 0, 0)
-        body.setSpacing(0)
-        side = QFrame()
-        side.setObjectName("side")
-        side.setFixedWidth(210)
-        sl = QVBoxLayout(side)
-        sl.setContentsMargins(8, 8, 8, 8)
-        sl.setSpacing(4)
         self.stack = QStackedWidget()
         self.group = QButtonGroup(self)
         self.group.setExclusive(True)
         for i, (icon, label) in enumerate(self.PAGES):
-            b = QPushButton(f"{icon}  {label}")
+            b = QPushButton(icon)
             b.setObjectName("tab")
             b.setCheckable(True)
+            b.setFixedSize(42, 30)
+            b.setToolTip(label)
             self.group.addButton(b, i)
             b.clicked.connect(lambda _checked=False, idx=i: self._select(idx))
-            sl.addWidget(b)
-        sl.addStretch(1)
-        body.addWidget(side)
-        body.addWidget(self.stack, 1)
-        pl.addLayout(body, 1)
+            tb.addWidget(b)
+        self.page_title = QLabel("")
+        self.page_title.setObjectName("page_title")
+        tb.addSpacing(8)
+        tb.addWidget(self.page_title)
+        tb.addStretch(1)
+        hint = QLabel(f"{self.opts.hotkey} · показать/скрыть" if self._hotkey_ok
+                      else "горячая клавиша недоступна")
+        hint.setObjectName("muted")
+        tb.addWidget(hint)
+        close_btn = QPushButton("✕")
+        close_btn.setFixedWidth(34)
+        close_btn.setToolTip("Скрыть оверлей (Esc)")
+        close_btn.clicked.connect(self.hide)
+        tb.addWidget(close_btn)
+        pl.addWidget(self.topbar)
+
+        content = QWidget()
+        content.setObjectName("content")
+        cl = QVBoxLayout(content)
+        cl.setContentsMargins(0, 0, 0, 0)
+        cl.addWidget(self.stack)
+        pl.addWidget(content, 1)
 
         base = os.path.dirname(os.path.abspath(self.opts.state)) or "."
 
@@ -182,9 +185,11 @@ class OverlayWindow(QWidget):
         last = max(0, min(last, self.stack.count() - 1))
         self.group.button(last).setChecked(True)
         self.stack.setCurrentIndex(last)
+        self.page_title.setText(self.PAGES[last][1])
 
     def _select(self, index: int):
         self.stack.setCurrentIndex(index)
+        self.page_title.setText(self.PAGES[index][1])
         self.state.set("last_tab", index)
 
     # ---------- показ/скрытие ----------
@@ -245,9 +250,18 @@ def main(argv=None) -> int:
     app.setApplicationName("Pownlauncher Overlay")
     app.setApplicationDisplayName("Pownlauncher Overlay")
     app.setStyleSheet(theme.STYLE)
+    # Один оверлей на пользователя: два процесса ловили бы один хоткей и
+    # «не закрывались» (один прятался, другой показывался).
+    lock_path = os.path.join(os.path.dirname(os.path.abspath(opts.state)) or ".",
+                             ".overlay.lock")
+    lock = QLockFile(lock_path)
+    if not lock.tryLock(200):
+        return 0
     state = StateStore(opts.state)
     window = OverlayWindow(opts, state)
     if opts.show or not window._hotkey_ok:
         # Без глобальной клавиши оверлей иначе не открыть (например, Wayland).
         window.show_overlay()
-    return app.exec()
+    code = app.exec()
+    lock.unlock()
+    return code

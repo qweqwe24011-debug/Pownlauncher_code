@@ -85,9 +85,9 @@ def _overlay_cfg() -> dict:
     if not isinstance(cfg, dict):
         cfg = {}
     try:
-        opacity = float(cfg.get("opacity", 0.85))
+        opacity = float(cfg.get("opacity", 0.5))
     except (TypeError, ValueError):
-        opacity = 0.85
+        opacity = 0.5
     return {
         "enabled": bool(cfg.get("enabled", True)),
         "hotkey": str(cfg.get("hotkey") or OVERLAY_DEFAULT_HOTKEY),
@@ -763,12 +763,12 @@ def open_overlay_settings():
                          command=record)
     rec_btn.pack(side="left", padx=(8, 0))
 
-    ctk.CTkLabel(owin, text="ПРОЗРАЧНОСТЬ ФОНА", font=MC_FONT_SMALL,
+    ctk.CTkLabel(owin, text="ЗАТЕМНЕНИЕ ФОНА", font=MC_FONT_SMALL,
                  text_color=TEXT_MUTED).pack(anchor="w", padx=28, pady=(8, 0))
     op_val = ctk.CTkLabel(owin, text=f"{int(cfg['opacity'] * 100)}%", font=MC_FONT,
                          text_color=TEXT_SECONDARY)
     op_val.pack(anchor="w", padx=28)
-    op_slider = ctk.CTkSlider(owin, from_=0.3, to=1.0, number_of_steps=14,
+    op_slider = ctk.CTkSlider(owin, from_=0.15, to=1.0, number_of_steps=17,
                              progress_color=ACCENT, button_color=ACCENT,
                              button_hover_color=ACCENT_HOVER,
                              command=lambda v: op_val.configure(

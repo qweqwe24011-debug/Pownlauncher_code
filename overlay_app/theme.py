@@ -46,16 +46,12 @@ QWidget {{
     color: {TEXT_PRIMARY};
 }}
 QFrame#panel {{
-    background: {BG_CARD};
-    border: 2px solid {STONE_BORDER};
-}}
-QFrame#side {{
-    background: {BG};
-    border-right: 2px solid {STONE_BORDER};
-}}
-QFrame#header {{
     background: transparent;
-    border-bottom: 2px solid {STONE_BORDER};
+    border: none;
+}}
+QFrame#topbar {{
+    background: rgba(34, 34, 35, 235);
+    border: 2px solid {STONE_BORDER};
 }}
 QLabel {{
     background: transparent;
@@ -66,6 +62,11 @@ QLabel#title {{
 }}
 QLabel#muted {{
     color: {TEXT_MUTED};
+}}
+QLabel#page_title {{
+    color: {TEXT_PRIMARY};
+    font-weight: bold;
+    font-size: 15px;
 }}
 QLabel#big {{
     font-size: 34px;
@@ -104,9 +105,15 @@ QPushButton#danger:hover {{
     background: {DANGER_HOVER};
 }}
 QPushButton#tab {{
-    text-align: left;
-    padding: 10px 14px;
-    font-size: 14px;
+    padding: 4px;
+    font-size: 15px;
+    background: transparent;
+}}
+QPushButton#tab:hover {{
+    background: {STONE_DARK};
+}}
+QPushButton#tab:checked {{
+    background: {ACCENT};
 }}
 QLineEdit, QPlainTextEdit, QTextEdit, QListWidget, QTimeEdit, QSpinBox,
 QComboBox {{
