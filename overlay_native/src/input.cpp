@@ -3,6 +3,10 @@
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
 
+#include <cstdio>
+#include <cstdlib>
+#include <unistd.h>
+
 #include "imgui.h"
 #include "overlay.h"
 
@@ -83,9 +87,11 @@ static void feed_text(Display* dpy, XKeyEvent& ke) {
 static void toggle() {
     OverlayState& o = overlay();
     o.open = !o.open;
+    if (std::getenv("POWN_OVERLAY_DEBUG"))
+        std::fprintf(stderr, "[pownoverlay] toggle pid=%d open=%d\n",
+                     (int)getpid(), (int)o.open);
     if (!o.open) OverlayUI_Save();
-    ImGuiIO& io = ImGui::GetIO();
-    io.ClearInputKeys();
+    if (ImGui::GetCurrentContext()) ImGui::GetIO().ClearInputKeys();
 }
 
 bool overlay_handle_xevent(Display* dpy, XEvent& ev) {
@@ -103,6 +109,7 @@ bool overlay_handle_xevent(Display* dpy, XEvent& ev) {
         }
     }
     if (!overlay().open) return false;
+    if (ImGui::GetCurrentContext() == nullptr) return false;
 
     ImGuiIO& io = ImGui::GetIO();
     switch (ev.type) {

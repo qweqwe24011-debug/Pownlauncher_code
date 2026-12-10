@@ -397,12 +397,6 @@ void DrawOverlayUI() {
     ImGuiIO& io = ImGui::GetIO();
     io.MouseDrawCursor = true;
 
-    static bool scaled = false;
-    if (!scaled && io.DisplaySize.y > 0) {
-        io.FontGlobalScale = std::fmax(1.0f, std::fmin(2.5f, io.DisplaySize.y / 720.0f));
-        scaled = true;
-    }
-
     ImGui::GetBackgroundDrawList()->AddRectFilled(
         ImVec2(0, 0), io.DisplaySize,
         IM_COL32(8, 8, 10, (int)(o.opacity * 255.0f)));

@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <unistd.h>
 
 #include "imgui.h"
 #include "imgui_impl_opengl3.h"
@@ -23,10 +24,98 @@
 static int (*real_XNextEvent)(Display*, XEvent*) = nullptr;
 static void (*real_glXSwapBuffers)(Display*, GLXDrawable) = nullptr;
 
+extern "C" void glXSwapBuffers(Display*, GLXDrawable);
+extern "C" int XNextEvent(Display*, XEvent*);
+
+// Диагностика: каким путём игра меняет буферы.
+static unsigned int (*real_eglSwapBuffers)(void*, void*) = nullptr;
+extern "C" unsigned int eglSwapBuffers(void* dpy, void* surf) {
+    if (!real_eglSwapBuffers)
+        real_eglSwapBuffers = (decltype(real_eglSwapBuffers))dlsym(RTLD_NEXT, "eglSwapBuffers");
+    static int n = 0;
+    if (std::getenv("POWN_OVERLAY_DEBUG") && (n++ % 300) == 0)
+        std::fprintf(stderr, "[pownoverlay] eglSwapBuffers %d\n", n);
+    return real_eglSwapBuffers ? real_eglSwapBuffers(dpy, surf) : 0;
+}
+
+static void (*real_glfwSwapBuffers)(void*) = nullptr;
+static void* (*real_glfwGetCurrentContext)() = nullptr;
+static unsigned long (*real_glfwGetX11Window)(void*) = nullptr;
+static void* (*real_glfwGetX11Display)() = nullptr;
+
+static void* (*g_real_dlsym)(void*, const char*) = nullptr;
+static void* g_glfw_handle = nullptr;
+
+template <typename T>
+static T glfw_sym(const char* name) {
+    if (!g_glfw_handle || !g_real_dlsym) return (T) nullptr;
+    return (T)g_real_dlsym(g_glfw_handle, name);
+}
+
+extern "C" void glfwSwapBuffers(void* win) {
+    static int n = 0;
+    if (std::getenv("POWN_OVERLAY_DEBUG") && (n++ % 300) == 0)
+        std::fprintf(stderr, "[pownoverlay] glfwSwapBuffers %d\n", n);
+    if (real_glfwSwapBuffers) real_glfwSwapBuffers(win);
+}
+
+extern "C" void* glfwGetCurrentContext() {
+    if (!real_glfwGetCurrentContext)
+        real_glfwGetCurrentContext = glfw_sym<void* (*)()>("glfwGetCurrentContext");
+    return real_glfwGetCurrentContext ? real_glfwGetCurrentContext() : nullptr;
+}
+
+extern "C" unsigned long glfwGetX11Window(void* win) {
+    if (!real_glfwGetX11Window)
+        real_glfwGetX11Window = glfw_sym<unsigned long (*)(void*)>("glfwGetX11Window");
+    return real_glfwGetX11Window ? real_glfwGetX11Window(win) : 0;
+}
+
+extern "C" void* glfwGetX11Display() {
+    if (!real_glfwGetX11Display)
+        real_glfwGetX11Display = glfw_sym<void* (*)()>("glfwGetX11Display");
+    return real_glfwGetX11Display ? real_glfwGetX11Display() : nullptr;
+}
+
+// LWJGL/GLFW грузят libGL и libX11 через dlopen + dlsym, поэтому одной
+// подмены символов мало: подменяем нужные имена в dlsym.
+extern "C" void* dlsym(void* handle, const char* name) {
+    if (!g_real_dlsym) {
+        g_real_dlsym = (decltype(g_real_dlsym))dlvsym(RTLD_NEXT, "dlsym", "GLIBC_2.34");
+        if (!g_real_dlsym)
+            g_real_dlsym = (decltype(g_real_dlsym))dlvsym(RTLD_NEXT, "dlsym", "GLIBC_2.2.5");
+    }
+    void* result = g_real_dlsym ? g_real_dlsym(handle, name) : nullptr;
+    if (name && handle != RTLD_NEXT && handle != RTLD_DEFAULT) {
+        if (!std::strncmp(name, "glfw", 4) && !g_glfw_handle) g_glfw_handle = handle;
+        if (!std::strcmp(name, "glXSwapBuffers")) return (void*)&glXSwapBuffers;
+        if (!std::strcmp(name, "XNextEvent")) return (void*)&XNextEvent;
+        if (!std::strcmp(name, "eglSwapBuffers")) return (void*)&eglSwapBuffers;
+        if (!std::strcmp(name, "glfwSwapBuffers")) {
+            real_glfwSwapBuffers = (void (*)(void*))result;
+            return (void*)&glfwSwapBuffers;
+        }
+        if (!std::strcmp(name, "glfwGetCurrentContext")) {
+            real_glfwGetCurrentContext = (void* (*)())result;
+            return (void*)&glfwGetCurrentContext;
+        }
+        if (!std::strcmp(name, "glfwGetX11Window")) {
+            real_glfwGetX11Window = (unsigned long (*)(void*))result;
+            return (void*)&glfwGetX11Window;
+        }
+        if (!std::strcmp(name, "glfwGetX11Display")) {
+            real_glfwGetX11Display = (void* (*)())result;
+            return (void*)&glfwGetX11Display;
+        }
+    }
+    return result;
+}
+
 static OverlayState g_overlay;
 OverlayState& overlay() { return g_overlay; }
 
-static bool g_imgui_ready = false;
+static bool g_imgui_ctx = false;
+static void* g_gl_ctx = nullptr;
 static const char* g_glsl_version = "#version 150";
 
 static double now_seconds() {
@@ -35,65 +124,125 @@ static double now_seconds() {
     return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
 }
 
-static void init_imgui() {
-    IMGUI_CHECKVERSION();
-    ImGui::CreateContext();
-    ImGuiIO& io = ImGui::GetIO();
-    io.IniFilename = nullptr;
-    io.LogFilename = nullptr;
-
+static void detect_glsl() {
     // Версия GL нужна только для выбора GLSL-диалекта шейдеров ImGui.
     void* gl = dlopen("libGL.so.1", RTLD_NOW | RTLD_GLOBAL);
-    if (gl) {
-        auto get_string = (const GLubyte* (*)(GLenum))dlsym(gl, "glGetString");
-        if (get_string && get_string(GL_VERSION)) {
-            const char* v = (const char*)get_string(GL_VERSION);
-            int major = 0, minor = 0;
-            if (v) std::sscanf(v, "%d.%d", &major, &minor);
-            if (major >= 3 && (major > 3 || minor >= 2))
-                g_glsl_version = "#version 150";   // core profile
-            else if (major >= 3)
-                g_glsl_version = "#version 130";
-            else if (major == 2)
-                g_glsl_version = "#version 120";
-        }
-    }
-    ImGui_ImplOpenGL3_Init(g_glsl_version);
-    g_imgui_ready = true;
+    if (!gl) return;
+    auto get_string = (const GLubyte* (*)(GLenum))dlsym(gl, "glGetString");
+    if (!get_string || !get_string(GL_VERSION)) return;
+    const char* v = (const char*)get_string(GL_VERSION);
+    int major = 0, minor = 0;
+    if (v) std::sscanf(v, "%d.%d", &major, &minor);
+    if (major >= 3 && (major > 3 || minor >= 2))
+        g_glsl_version = "#version 150";   // core profile
+    else if (major >= 3)
+        g_glsl_version = "#version 130";
+    else if (major == 2)
+        g_glsl_version = "#version 120";
 }
+
+// ImGui инициализируется только в настоящем контексте игры: в раннем
+// временном контексте созданные GL-объекты потом невалидны (краш драйвера).
+static void ensure_imgui(void* ctx, int height) {
+    if (!ctx) return;
+    if (!g_imgui_ctx) {
+        IMGUI_CHECKVERSION();
+        ImGui::CreateContext();
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.LogFilename = nullptr;
+        // Крупнее шрифт через базовый размер: FontGlobalScale у ImGui 1.93
+        // роняет драйвер NVIDIA при отрисовке внутри игры.
+        float scale = height > 0
+            ? std::fmax(1.0f, std::fmin(2.5f, height / 720.0f)) : 1.0f;
+        ImGui::GetStyle().FontSizeBase = 13.0f * scale;
+        g_imgui_ctx = true;
+    }
+    if (ctx != g_gl_ctx) {
+        if (g_gl_ctx) ImGui_ImplOpenGL3_Shutdown();
+        detect_glsl();
+        ImGui_ImplOpenGL3_Init(g_glsl_version);
+        // Шейдеры и буферы создаём сразу: компиляция в момент первой отрисовки
+        // посреди игры может зависнуть в драйвере.
+        ImGui_ImplOpenGL3_CreateDeviceObjects();
+        // Прогреваем и шрифтовый атлас с его текстурой.
+        ImGuiIO& io2 = ImGui::GetIO();
+        ImVec2 saved = io2.DisplaySize;
+        io2.DisplaySize = ImVec2(1280, 720);
+        io2.DeltaTime = 1.0f / 60.0f;
+        ImGui_ImplOpenGL3_NewFrame();
+        ImGui::NewFrame();
+        ImGui::GetBackgroundDrawList()->AddText(ImVec2(-2000, -2000),
+                                               IM_COL32_WHITE, "warmup");
+        ImGui::Render();
+        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+        io2.DisplaySize = saved;
+        g_gl_ctx = ctx;
+    }
+}
+
 
 extern "C" void glXSwapBuffers(Display* dpy, GLXDrawable drawable) {
     if (!real_glXSwapBuffers)
         real_glXSwapBuffers =
             (decltype(real_glXSwapBuffers))dlsym(RTLD_NEXT, "glXSwapBuffers");
-    if (!g_imgui_ready) init_imgui();
 
-    if (g_imgui_ready && g_overlay.open) {
-        XWindowAttributes wa;
-        if (XGetWindowAttributes(dpy, (Window)drawable, &wa)) {
-            g_overlay.display = dpy;
-            g_overlay.window = (Window)drawable;
-            g_overlay.width = wa.width;
-            g_overlay.height = wa.height;
+    static long swaps = 0;
+    static long rendered = 0;
+    ++swaps;
 
-            static double last_frame = 0;
-            double now = now_seconds();
-            ImGuiIO& io = ImGui::GetIO();
-            io.DisplaySize = ImVec2((float)wa.width, (float)wa.height);
-            io.DeltaTime = last_frame ? (float)(now - last_frame) : 1.0f / 60.0f;
-            last_frame = now;
+    // Настоящее X11-окно игры (drawable в glXSwapBuffers может быть GLXWindow).
+    Display* real_dpy = (Display*)glfwGetX11Display();
+    void* ctx = glfwGetCurrentContext();
+    Window game_win = ctx ? (Window)glfwGetX11Window(ctx) : 0;
 
-            ImGui_ImplOpenGL3_NewFrame();
-            ImGui::NewFrame();
-            DrawOverlayUI();
-            ImGui::Render();
-            ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-
-            static int frames = 0;
-            if (std::getenv("POWN_OVERLAY_DEBUG") && (frames++ % 120) == 0)
-                std::fprintf(stderr, "[pownoverlay] frame %dx%d\n",
-                             wa.width, wa.height);
+    XWindowAttributes wa;
+    std::memset(&wa, 0, sizeof(wa));
+    int wa_ok = 0;
+    if (real_dpy && game_win) wa_ok = XGetWindowAttributes(real_dpy, game_win, &wa);
+    if (!wa_ok) {
+        unsigned int dw = 0, dh = 0;
+        glXQueryDrawable(dpy, drawable, GLX_WIDTH, &dw);
+        glXQueryDrawable(dpy, drawable, GLX_HEIGHT, &dh);
+        if (dw && dh) {
+            wa.width = (int)dw;
+            wa.height = (int)dh;
+            wa_ok = 1;
         }
+    }
+    if (!real_dpy) real_dpy = dpy;
+    if (!ctx && !g_glfw_handle && swaps > 5) ctx = (void*)dpy;  // не-GLFW тест
+
+    // Первый swap бывает в служебном контексте GLFW: инициализируем ImGui,
+    // только когда у контекста уже есть настоящее окно (или чуть позже).
+    if (ctx && (game_win || swaps > 5))
+        ensure_imgui(ctx, wa_ok ? wa.height : 0);
+
+    if (std::getenv("POWN_OVERLAY_DEBUG") && (swaps == 1 || swaps % 60 == 0))
+        std::fprintf(stderr,
+                     "[pownoverlay] swap %ld open=%d rendered=%ld wa=%d %dx%d win=%lu\n",
+                     swaps, (int)g_overlay.open, rendered, wa_ok,
+                     wa_ok ? wa.width : 0, wa_ok ? wa.height : 0, game_win);
+
+    if (g_gl_ctx && g_overlay.open && wa_ok) {
+        g_overlay.display = real_dpy;
+        g_overlay.window = game_win ? game_win : (Window)drawable;
+        g_overlay.width = wa.width;
+        g_overlay.height = wa.height;
+
+        static double last_frame = 0;
+        double now = now_seconds();
+        ImGuiIO& io = ImGui::GetIO();
+        io.DisplaySize = ImVec2((float)wa.width, (float)wa.height);
+        io.DeltaTime = last_frame ? (float)(now - last_frame) : 1.0f / 60.0f;
+        last_frame = now;
+
+        ImGui_ImplOpenGL3_NewFrame();
+        ImGui::NewFrame();
+        DrawOverlayUI();
+        ImGui::Render();
+        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+        ++rendered;
     }
     real_glXSwapBuffers(dpy, drawable);
 }
@@ -101,14 +250,19 @@ extern "C" void glXSwapBuffers(Display* dpy, GLXDrawable drawable) {
 extern "C" int XNextEvent(Display* dpy, XEvent* ev) {
     if (!real_XNextEvent)
         real_XNextEvent = (decltype(real_XNextEvent))dlsym(RTLD_NEXT, "XNextEvent");
+    if (std::getenv("POWN_OVERLAY_DEBUG") && XPending(dpy) == 0)
+        std::fprintf(stderr, "[pownoverlay] XNextEvent without pending (open=%d)\n",
+                     (int)g_overlay.open);
     int rc = real_XNextEvent(dpy, ev);
     g_overlay.display = dpy;
     if (overlay_handle_xevent(dpy, *ev)) {
         // Игре отдаём безобидное событие. Блокироваться в цикле нельзя:
         // этот же поток рисует оверлей, иначе он замрёт.
+        Display* ev_dpy = ev->xany.display;
         Window w = ev->xany.window;
         std::memset(ev, 0, sizeof(*ev));
         ev->type = ClientMessage;
+        ev->xclient.display = ev_dpy;
         ev->xclient.window = w;
         ev->xclient.message_type = XInternAtom(dpy, "_POWNLAUNCHER_IDLE", False);
         ev->xclient.format = 32;
@@ -119,6 +273,11 @@ extern "C" int XNextEvent(Display* dpy, XEvent* ev) {
 __attribute__((constructor)) static void overlay_ctor() {
     if (const char* op = std::getenv("POWN_OVERLAY_OPACITY"))
         g_overlay.opacity = (float)std::atof(op);
-    if (std::getenv("POWN_OVERLAY_START_OPEN")) g_overlay.open = true;
+    const char* start_open = std::getenv("POWN_OVERLAY_START_OPEN");
+    if (start_open && *start_open && std::strcmp(start_open, "0"))
+        g_overlay.open = true;
     OverlayUI_Load();
+    if (std::getenv("POWN_OVERLAY_DEBUG"))
+        std::fprintf(stderr, "[pownoverlay] loaded pid=%d open=%d\n",
+                     (int)getpid(), (int)g_overlay.open);
 }
