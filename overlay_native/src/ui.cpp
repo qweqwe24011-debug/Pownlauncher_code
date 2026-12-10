@@ -264,7 +264,7 @@ static void DrawStopwatch() {
     char buf[32];
     std::snprintf(buf, sizeof(buf), "%02d:%02d.%02d", total / 60, total % 60,
                   (int)((g_stopwatch - total) * 100));
-    big_text(buf, 3.0f, IM_COL32(229, 224, 208, 255));
+    big_text(buf, 2.2f, IM_COL32(229, 224, 208, 255));
     if (ImGui::Button("Старт")) g_stopwatch_run = true;
     ImGui::SameLine();
     if (ImGui::Button("Стоп")) g_stopwatch_run = false;
@@ -299,7 +299,7 @@ static void DrawClock() {
     char time_buf[32], date_buf[64];
     std::strftime(time_buf, sizeof(time_buf), "%H:%M:%S", &tm);
     std::strftime(date_buf, sizeof(date_buf), "%d.%m.%Y", &tm);
-    big_text(time_buf, 3.5f, IM_COL32(229, 224, 208, 255));
+    big_text(time_buf, 2.4f, IM_COL32(229, 224, 208, 255));
     ImGui::TextDisabled("%s", date_buf);
 }
 
@@ -595,7 +595,13 @@ void DrawOverlayUI() {
     ImGui::Separator();
     ImGui::Spacing();
 
-    ImGui::BeginChild("##content");
+    // Контент по центру, а не прижат к левому краю.
+    float avail_w = ImGui::GetContentRegionAvail().x;
+    float content_w = std::fmin(avail_w * 0.72f, 900.0f);
+    if (content_w < 320.0f) content_w = avail_w;
+    ImGui::Indent((avail_w - content_w) * 0.5f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 18));
+    ImGui::BeginChild("##content", ImVec2(content_w, 0));
     switch (g_tab) {
         case 0: DrawBrowser(); break;
         case 1: DrawCalculator(); break;
@@ -608,6 +614,8 @@ void DrawOverlayUI() {
         default: break;
     }
     ImGui::EndChild();
+    ImGui::PopStyleVar();
+    ImGui::Unindent((avail_w - content_w) * 0.5f);
 
     ImGui::End();
     ImGui::PopStyleVar(2);

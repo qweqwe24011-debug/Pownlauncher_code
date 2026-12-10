@@ -79,6 +79,11 @@ static void feed_text(Display* dpy, XKeyEvent& ke) {
     KeySym ks = 0;
     int st = 0;
     int n = Xutf8LookupString(g_xic, &ke, buf, sizeof(buf) - 1, &ks, &st);
+    if (n <= 0) {
+        // XIM не дал текст - пробуем обычный Latin-1-путь.
+        n = XLookupString(&ke, buf, sizeof(buf) - 1, &ks, nullptr);
+        st = XLookupChars;
+    }
     if (n > 0 && (st == XLookupChars || st == XLookupBoth)) {
         buf[n] = 0;
         ImGui::GetIO().AddInputCharactersUTF8(buf);
