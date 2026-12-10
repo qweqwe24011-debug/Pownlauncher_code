@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import time
 
 
 def focus_game_window(pid: int) -> bool:
@@ -39,9 +40,30 @@ def _focus_windows(pid: int) -> bool:
         return False
 
 
+def _server_timestamp(d, root) -> int:
+    """Свежий timestamp X-сервера (нужен для _NET_ACTIVE_WINDOW)."""
+    from Xlib import X, Xatom
+    try:
+        root.change_attributes(event_mask=X.PropertyChangeMask)
+        atom = d.intern_atom("_POWNLAUNCHER_TS")
+        root.change_property(atom, Xatom.STRING, 8, b"1")
+        d.flush()
+        deadline = time.time() + 1.0
+        while time.time() < deadline:
+            if d.pending_events():
+                ev = d.next_event()
+                if ev.type == X.PropertyNotify and getattr(ev, "atom", None) == atom:
+                    return ev.time
+            time.sleep(0.01)
+    except Exception:
+        pass
+    from Xlib import X
+    return X.CurrentTime
+
+
 def _focus_x11(pid: int) -> bool:
     try:
-        from Xlib import X, display
+        from Xlib import X, display, protocol
     except Exception:
         return False
     d = None
@@ -49,14 +71,21 @@ def _focus_x11(pid: int) -> bool:
         d = display.Display()
         root = d.screen().root
         pid_atom = d.intern_atom("_NET_WM_PID")
+        wm_state = d.intern_atom("WM_STATE")
 
         def find(win, depth=0):
-            if depth > 5:
+            if depth > 6:
                 return None
             try:
                 prop = win.get_full_property(pid_atom, X.AnyPropertyType)
                 if prop and prop.value and int(prop.value[0]) == pid:
-                    return win
+                    # Клиентское окно WM-a - то, у которого есть WM_STATE.
+                    if win.get_full_property(wm_state, X.AnyPropertyType) is not None:
+                        return win
+                    for child in win.query_tree().children:
+                        if child.get_full_property(wm_state,
+                                                   X.AnyPropertyType) is not None:
+                            return child
             except Exception:
                 pass
             try:
@@ -71,28 +100,17 @@ def _focus_x11(pid: int) -> bool:
         win = find(root)
         if win is None:
             return False
+        ts = _server_timestamp(d, root)
         try:
-            win.map()  # запрос на восстановление, если игра свернулась
-        except Exception:
-            pass
-        try:
-            # Mutter/GNOME и другие WM слушают _NET_ACTIVE_WINDOW,
-            # простого XMapWindow для свёрнутого окна недостаточно.
-            from Xlib import protocol
             ev = protocol.event.ClientMessage(
                 window=win,
                 client_type=d.intern_atom("_NET_ACTIVE_WINDOW"),
-                data=(32, [1, X.CurrentTime, 0, 0, 0]))
+                data=(32, [1, ts, 0, 0, 0]))
             root.send_event(ev, event_mask=(X.SubstructureRedirectMask
                                             | X.SubstructureNotifyMask))
+            d.flush()
         except Exception:
-            pass
-        try:
-            win.configure(stack_mode=X.Above)
-            d.set_input_focus(win, X.RevertToParent, X.CurrentTime)
-        except Exception:
-            pass
-        d.flush()
+            return False
         return True
     except Exception:
         return False
