@@ -283,15 +283,23 @@ class OverlayWindow(QWidget):
     def _wants_keyboard(widget) -> bool:
         names = ("QLineEdit", "QTextEdit", "QPlainTextEdit", "QWebEngineView")
         w = widget
-        while w is not None:
+        for _ in range(16):
+            if w is None:
+                return False
             if type(w).__name__ in names:
                 return True
-            w = w.parentWidget()
+            if hasattr(w, "parentWidget"):
+                w = w.parentWidget()
+            elif hasattr(w, "parent"):
+                w = w.parent()  # QWindow
+            else:
+                return False
         return False
 
     def eventFilter(self, obj, event):
         if (not self._input_mode and self.isVisible()
                 and event.type() == QEvent.Type.MouseButtonPress
+                and isinstance(obj, QWidget)
                 and self._wants_keyboard(obj)):
             self._pending_focus = obj
             # Дать клику дойти до виджета, потом переключить режим.
