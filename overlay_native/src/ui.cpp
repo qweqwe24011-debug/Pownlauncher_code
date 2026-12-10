@@ -17,6 +17,12 @@ static int g_tab = 0;
 
 static void big_text(const char* text, float scale, ImU32 color);
 
+static void center_x(float item_w) {
+    float avail = ImGui::GetContentRegionAvail().x;
+    if (item_w < avail)
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - item_w) * 0.5f);
+}
+
 static const char* kTabs[] = {"Браузер", "Калькулятор", "Todo", "Таймер",
                              "Заметки", "Часы", "Будильник", "Секундомер"};
 
@@ -228,6 +234,8 @@ static void bell() {
 }
 
 static void DrawTimer() {
+    center_x(260);
+    ImGui::BeginGroup();
     ImGui::SetNextItemWidth(100);
     ImGui::InputInt("Минуты", &g_timer_min);
     if (g_timer_min < 0) g_timer_min = 0;
@@ -239,6 +247,7 @@ static void DrawTimer() {
     if (ImGui::Button("Пауза")) g_timer_running = false;
     ImGui::SameLine();
     if (ImGui::Button("Сброс")) { g_timer_running = false; g_timer_left = 0; }
+    ImGui::EndGroup();
 
     if (g_timer_running) {
         g_timer_left -= ImGui::GetIO().DeltaTime;
@@ -265,11 +274,14 @@ static void DrawStopwatch() {
     std::snprintf(buf, sizeof(buf), "%02d:%02d.%02d", total / 60, total % 60,
                   (int)((g_stopwatch - total) * 100));
     big_text(buf, 2.2f, IM_COL32(229, 224, 208, 255));
+    center_x(190);
+    ImGui::BeginGroup();
     if (ImGui::Button("Старт")) g_stopwatch_run = true;
     ImGui::SameLine();
     if (ImGui::Button("Стоп")) g_stopwatch_run = false;
     ImGui::SameLine();
     if (ImGui::Button("Сброс")) { g_stopwatch_run = false; g_stopwatch = 0; }
+    ImGui::EndGroup();
 }
 
 // -------------------------------------------------------------------- заметки
@@ -286,6 +298,10 @@ static void DrawNotes() {
 static void big_text(const char* text, float scale, ImU32 color) {
     // PushFont с размером - штатный способ ImGui 1.92+, безопаснее AddText.
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * scale);
+    float w = ImGui::CalcTextSize(text).x;
+    ImGui::PopFont();
+    center_x(w);
+    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * scale);
     ImGui::PushStyleColor(ImGuiCol_Text, color);
     ImGui::TextUnformatted(text);
     ImGui::PopStyleColor();
@@ -299,7 +315,10 @@ static void DrawClock() {
     char time_buf[32], date_buf[64];
     std::strftime(time_buf, sizeof(time_buf), "%H:%M:%S", &tm);
     std::strftime(date_buf, sizeof(date_buf), "%d.%m.%Y", &tm);
+    ImGui::Dummy(ImVec2(0, ImGui::GetContentRegionAvail().y * 0.32f));
     big_text(time_buf, 2.4f, IM_COL32(229, 224, 208, 255));
+    float w = ImGui::CalcTextSize(date_buf).x;
+    center_x(w);
     ImGui::TextDisabled("%s", date_buf);
 }
 
@@ -311,6 +330,8 @@ static int g_alarm_m = 30;
 static bool g_alarm_fired = false;
 
 static void DrawAlarm() {
+    center_x(260);
+    ImGui::BeginGroup();
     ImGui::SetNextItemWidth(80);
     ImGui::InputInt("Часы", &g_alarm_h);
     ImGui::SetNextItemWidth(80);
@@ -334,6 +355,7 @@ static void DrawAlarm() {
         g_alarm_fired = false;
     }
     ImGui::TextDisabled("Сейчас %02d:%02d", tm.tm_hour, tm.tm_min);
+    ImGui::EndGroup();
 }
 
 // ------------------------------------------------------------- браузер (CEF)
