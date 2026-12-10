@@ -54,24 +54,31 @@ class HotkeyListener(QObject):
 
     triggered = Signal()
 
-    def __init__(self, combo: str, parent=None):
+    def __init__(self, combo: str, parent=None, log=None):
         super().__init__(parent)
         self.combo = combo
         self.target = parse_combo(combo)
         self._pressed: set[str] = set()
         self._listener = None
         self.error = ""
+        self._log = log or (lambda msg: None)
 
     def _on_press(self, key):
         k = _norm(key)
         if k in self._pressed:
             return
         self._pressed.add(k)
+        if k in self.target:
+            self._log(f"key down: {k} (pressed={sorted(self._pressed)})")
         if self.target and self._pressed == set(self.target):
+            self._log("hotkey fired")
             self.triggered.emit()
 
     def _on_release(self, key):
-        self._pressed.discard(_norm(key))
+        k = _norm(key)
+        self._pressed.discard(k)
+        if k in self.target:
+            self._log(f"key up: {k} (pressed={sorted(self._pressed)})")
 
     def start(self) -> bool:
         if not self.target:

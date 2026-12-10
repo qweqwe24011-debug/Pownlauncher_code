@@ -6,7 +6,7 @@ import os
 import sys
 import time
 
-from PySide6.QtCore import QLockFile, Qt, QTimer
+from PySide6.QtCore import QEvent, QLockFile, Qt, QTimer
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout,
                                QLabel, QPushButton, QStackedWidget, QVBoxLayout,
@@ -30,6 +30,22 @@ def parse_args(argv):
     p.add_argument("--state", default="overlay_state.json")
     p.add_argument("--show", action="store_true", help="открыть сразу (для теста)")
     return p.parse_args(argv)
+
+
+def _make_logger(state_path: str):
+    """Небольшой лог оверлея рядом с его данными (для диагностики хоткея)."""
+    path = os.path.join(os.path.dirname(os.path.abspath(state_path)) or ".",
+                        "overlay.log")
+
+    def log(msg: str) -> None:
+        try:
+            if os.path.isfile(path) and os.path.getsize(path) > 512_000:
+                os.replace(path, path + ".old")
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}\n")
+        except OSError:
+            pass
+    return log
 
 
 def pid_alive(pid: int) -> bool:
@@ -75,24 +91,32 @@ class OverlayWindow(QWidget):
         self.setWindowTitle("Pownlauncher Overlay")
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint |
                             Qt.WindowType.WindowStaysOnTopHint |
-                            Qt.WindowType.Tool)
+                            Qt.WindowType.Tool |
+                            # Не забирать фокус у игры: иначе Minecraft
+                            # сворачивается (особенно на Wayland).
+                            Qt.WindowType.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         # show() не должен забирать фокус: иначе полноэкранная игра сворачивается.
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._backdrop_alpha = int(max(0.15, min(1.0, opts.opacity)) * 255)
         self._last_toggle = 0.0
+        self._input_mode = False
+        self._pending_focus = None
 
         self._pid_timer = QTimer(self)
         self._pid_timer.timeout.connect(self._check_game)
         if opts.game_pid:
             self._pid_timer.start(2000)
 
-        self.hotkey = HotkeyListener(opts.hotkey, self)
+        self.hotkey = HotkeyListener(opts.hotkey, self, log=_make_logger(opts.state))
         self.hotkey.triggered.connect(self.toggle)
         self._hotkey_ok = self.hotkey.start()
+        self.hotkey._log(f"overlay start pid={os.getpid()} hotkey={opts.hotkey} "
+                         f"listener={self._hotkey_ok}")
 
         self._build()
+        QApplication.instance().installEventFilter(self)
 
         # Локальная копия хоткея: страхует глобальный слушатель, когда окно
         # в фокусе; дебаунс в toggle() не даёт сработать дважды.
@@ -221,13 +245,58 @@ class OverlayWindow(QWidget):
             self.setGeometry(screen.geometry())
         self.show()
         self.raise_()
-        # Фокус намеренно не забираем (см. WA_ShowWithoutActivating):
-        # клик по оверлею активирует его сам, а игра не сворачивается.
+        # Фокус намеренно не забираем (см. WindowDoesNotAcceptFocus):
+        # игра продолжает работать и не сворачивается.
 
     def hide_overlay(self):
+        if self._input_mode:
+            # Вернуть «пассивный» режим; setWindowFlags сам скрывает окно.
+            self._apply_focus_flag(False)
         self.hide()
         # Вернуть игру на место, если она свернулась/потеряла фокус.
         QTimer.singleShot(120, lambda: focus_game_window(self.opts.game_pid))
+
+    def _apply_focus_flag(self, focusable: bool) -> None:
+        flags = self.windowFlags()
+        if focusable:
+            flags &= ~Qt.WindowType.WindowDoesNotAcceptFocus
+        else:
+            flags |= Qt.WindowType.WindowDoesNotAcceptFocus
+        self.setWindowFlags(flags)
+        self._input_mode = focusable
+
+    def _enable_input_mode(self) -> None:
+        """Режим ввода: окно получает клавиатуру (игра может свернуться)."""
+        if self._input_mode:
+            return
+        self._apply_focus_flag(True)
+        self.show_overlay()
+        self.activateWindow()
+        widget, self._pending_focus = self._pending_focus, None
+        if widget is not None:
+            try:
+                widget.setFocus()
+            except RuntimeError:  # виджет уже уничтожен
+                pass
+
+    @staticmethod
+    def _wants_keyboard(widget) -> bool:
+        names = ("QLineEdit", "QTextEdit", "QPlainTextEdit", "QWebEngineView")
+        w = widget
+        while w is not None:
+            if type(w).__name__ in names:
+                return True
+            w = w.parentWidget()
+        return False
+
+    def eventFilter(self, obj, event):
+        if (not self._input_mode and self.isVisible()
+                and event.type() == QEvent.Type.MouseButtonPress
+                and self._wants_keyboard(obj)):
+            self._pending_focus = obj
+            # Дать клику дойти до виджета, потом переключить режим.
+            QTimer.singleShot(0, self._enable_input_mode)
+        return super().eventFilter(obj, event)
 
     def toggle(self):
         now = time.monotonic()

@@ -72,11 +72,26 @@ def _focus_x11(pid: int) -> bool:
         if win is None:
             return False
         try:
-            win.map()  # восстановить, если игра свернулась
+            win.map()  # запрос на восстановление, если игра свернулась
         except Exception:
             pass
-        win.configure(stack_mode=X.Above)
-        d.set_input_focus(win, X.RevertToParent, X.CurrentTime)
+        try:
+            # Mutter/GNOME и другие WM слушают _NET_ACTIVE_WINDOW,
+            # простого XMapWindow для свёрнутого окна недостаточно.
+            from Xlib import protocol
+            ev = protocol.event.ClientMessage(
+                window=win,
+                client_type=d.intern_atom("_NET_ACTIVE_WINDOW"),
+                data=(32, [1, X.CurrentTime, 0, 0, 0]))
+            root.send_event(ev, event_mask=(X.SubstructureRedirectMask
+                                            | X.SubstructureNotifyMask))
+        except Exception:
+            pass
+        try:
+            win.configure(stack_mode=X.Above)
+            d.set_input_focus(win, X.RevertToParent, X.CurrentTime)
+        except Exception:
+            pass
         d.flush()
         return True
     except Exception:

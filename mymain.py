@@ -90,9 +90,41 @@ def _overlay_cfg() -> dict:
         opacity = 0.5
     return {
         "enabled": bool(cfg.get("enabled", True)),
+        "windowed": bool(cfg.get("windowed", True)),
         "hotkey": str(cfg.get("hotkey") or OVERLAY_DEFAULT_HOTKEY),
         "opacity": max(0.3, min(1.0, opacity)),
     }
+
+
+def _force_windowed(instance: str, width: int = 0, height: int = 0) -> None:
+    """Переключить игру в оконный режим: в fullscreen оверлей её сворачивает."""
+    path = os.path.join(clodmain.custom_dir(instance), "options.txt")
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            lines = f.readlines()
+    except OSError:
+        return
+    changed = False
+    for i, line in enumerate(lines):
+        key, _, val = line.strip().partition(":")
+        if key == "fullscreen" and val == "true":
+            lines[i] = "fullscreen:false\n"
+            changed = True
+        elif key == "overrideWidth" and val == "0" and width:
+            lines[i] = f"overrideWidth:{width}\n"
+            changed = True
+        elif key == "overrideHeight" and val == "0" and height:
+            lines[i] = f"overrideHeight:{height}\n"
+            changed = True
+    if not changed:
+        return
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            f.writelines(lines)
+        clodmain._get_engine().logger.info(
+            f"Overlay: switched {instance} to windowed mode")
+    except OSError:
+        pass
 TOTAL_RAM = int(clodmain.get_total_ram_gb())
 
 MAX_VISIBLE_VERSIONS = 60
@@ -680,12 +712,19 @@ def open_cleanup():
 def open_overlay_settings():
     """Настройки оверлея: горячая клавиша, прозрачность, включение."""
     cfg = _overlay_cfg()
-    owin = _modal(win, "Настройки оверлея", 540, 500)
+    owin = _modal(win, "Настройки оверлея", 540, 540)
     _header(owin, "⚙", "Настройки")
 
     enabled_var = ctk.BooleanVar(value=cfg["enabled"])
     ctk.CTkCheckBox(owin, text="Запускать оверлей вместе с игрой",
                     variable=enabled_var, font=MC_FONT_SMALL,
+                    text_color=TEXT_PRIMARY, fg_color=ACCENT,
+                    hover_color=ACCENT_HOVER, checkbox_width=20, checkbox_height=20,
+                    corner_radius=0, border_width=2).pack(anchor="w", padx=28,
+                                                         pady=(0, 14))
+    windowed_var = ctk.BooleanVar(value=cfg["windowed"])
+    ctk.CTkCheckBox(owin, text="Оконный режим игры (иначе оверлей её сворачивает)",
+                    variable=windowed_var, font=MC_FONT_SMALL,
                     text_color=TEXT_PRIMARY, fg_color=ACCENT,
                     hover_color=ACCENT_HOVER, checkbox_width=20, checkbox_height=20,
                     corner_radius=0, border_width=2).pack(anchor="w", padx=28,
@@ -782,7 +821,8 @@ def open_overlay_settings():
                  anchor="w").pack(fill="x", padx=28)
 
     def save():
-        new = {"enabled": bool(enabled_var.get()), "hotkey": hk["v"],
+        new = {"enabled": bool(enabled_var.get()),
+               "windowed": bool(windowed_var.get()), "hotkey": hk["v"],
                "opacity": round(float(op_slider.get()), 2)}
         settings["overlay"] = new
         clodmain.save_settings({"overlay": new})
@@ -2121,6 +2161,11 @@ def play_selected():
         win.after(0, lambda: bottom_status.configure(text="Запуск...", text_color=WARNING))
         start_time = time.time()
         try:
+            cfg = _overlay_cfg()
+            if cfg["enabled"] and cfg["windowed"]:
+                _force_windowed(entry["folder_name"],
+                                max(1024, win.winfo_screenwidth() - 120),
+                                max(640, win.winfo_screenheight() - 160))
             proc = clodmain.launch_custom(entry["folder_name"], entry["mc_version"], entry["loader"], username, ram_gb)
             running_process["popen"] = proc
             launching["active"] = False
