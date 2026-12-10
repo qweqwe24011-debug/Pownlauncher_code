@@ -50,6 +50,9 @@ POWN_OVERLAY_START_OPEN=1 LD_PRELOAD=$PWD/libpownoverlay.so ./glx_test
 |---|---|
 | `POWN_OVERLAY_START_OPEN` | открыть оверлей сразу |
 | `POWN_OVERLAY_OPACITY` | затемнение фона, 0..1 (по умолчанию 0.5) |
+| `POWN_OVERLAY_STATE` | путь к файлу состояния виджетов |
+| `POWN_OVERLAY_FONT_SCALE` | масштаб шрифта (по умолчанию от высоты окна) |
+| `POWN_CEF_DIR` | дистрибутив CEF для вкладки-браузера |
 | `POWN_OVERLAY_DEBUG` | печать отладочных кадров в stderr |
 
 ## Ограничения

@@ -1,9 +1,9 @@
-// dear imgui, v1.93.2 WIP
+// dear imgui, v1.93.1
 // (main code and documentation)
 
 // Help:
 // - Call and read ImGui::ShowDemoWindow() in imgui_demo.cpp. All applications in examples/ are doing that.
-// - Read the top of imgui.cpp for more details, links and comments.
+// - Read top of imgui.cpp for more details, links and comments.
 // - Add '#define IMGUI_DEFINE_MATH_OPERATORS' before including imgui.h (or in imconfig.h) to access courtesy maths operators for ImVec2 and ImVec4.
 
 // Resources:
@@ -23,12 +23,12 @@
 // - Web version of the Demo .... https://pthom.github.io/imgui_explorer (w/ source code browser)
 
 // For FIRST-TIME users having issues compiling/linking/running:
-// please post in https://github.com/ocornut/imgui/discussions if you cannot find a solution in the resources above.
+// please post in https://github.com/ocornut/imgui/discussions if you cannot find a solution in resources above.
 // Everything else should be asked in 'Issues'! We are building a database of cross-linked knowledge there.
 // Since 1.92, we encourage font loading questions to also be posted in 'Issues'.
 
 // Copyright (c) 2014-2026 Omar Cornut
-// Developed by Omar Cornut and every direct or indirect contributor to the GitHub repository.
+// Developed by Omar Cornut and every direct or indirect contributors to the GitHub.
 // See LICENSE.txt for copyright and licensing details (standard MIT License).
 // This library is free but needs your support to sustain development and maintenance.
 // Businesses: you can support continued development via B2B invoiced technical support, maintenance and sponsoring contracts.
@@ -53,7 +53,7 @@ DOCUMENTATION
   - READ FIRST
   - HOW TO UPDATE TO A NEWER VERSION OF DEAR IMGUI
   - GETTING STARTED WITH INTEGRATING DEAR IMGUI IN YOUR CODE/ENGINE
-  - WHAT A SIMPLE APPLICATION MAY LOOK LIKE
+  - HOW A SIMPLE APPLICATION MAY LOOK LIKE
   - USING CUSTOM BACKEND / CUSTOM ENGINE
 - API BREAKING CHANGES (read me when you update!)
 - FREQUENTLY ASKED QUESTIONS (FAQ)
@@ -115,16 +115,16 @@ CODE
  - Easy to use to create ad hoc short-lived tools and long-lived, more elaborate tools.
  - Easy to hack and improve.
  - Minimize setup and maintenance.
- - Minimize state storage on the user side.
+ - Minimize state storage on user side.
  - Minimize state synchronization.
- - Portable, minimizes dependencies, runs on target (consoles, phones, etc.).
+ - Portable, minimize dependencies, run on target (consoles, phones, etc.).
  - Efficient runtime and memory consumption.
 
  Designed primarily for developers and content-creators, not the typical end-user!
- Some of the current weaknesses (which we aim to address in the future) include:
+ Some of the current weaknesses (which we aim to address in the future) includes:
 
  - Doesn't look fancy by default.
- - Limited layout features. Intricate layouts are typically crafted in code.
+ - Limited layout features, intricate layouts are typically crafted in code.
 
 
  CONTROLS GUIDE
@@ -157,7 +157,7 @@ CODE
      - Ctrl+Tab, Ctrl+Shift+Tab     Cycle through windows.
      - Ctrl+Click                   Input text into a Slider or Drag widget.
    - Extended features with `io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard`:
-     - Tab, Shift+Tab:              Cycle through every item.
+     - Tab, Shift+Tab:              Cycle through every items.
      - Arrow keys                   Move through items using directional navigation. Tweak value.
      - Arrow keys + Alt, Shift      Tweak slower, tweak faster (when using arrow keys).
      - Enter                        Activate item (prefer text input when possible).
@@ -171,7 +171,7 @@ CODE
    - Output when ImGuiConfigFlags_NavEnableKeyboard set,
      - io.WantCaptureKeyboard flag is set when keyboard is claimed.
      - io.NavActive: true when a window is focused and it doesn't have the ImGuiWindowFlags_NoNavInputs flag set.
-     - io.NavVisible: true when the navigation cursor is visible (usually goes back to false when mouse is used).
+     - io.NavVisible: true when the navigation cursor is visible (usually goes to back false when mouse is used).
 
  - GAMEPAD CONTROLS
    - Enable with 'io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad'.
@@ -179,10 +179,10 @@ CODE
    - Download controller mapping PNG/PSD at http://dearimgui.com/controls_sheets
    - Backend support: backend needs to:
       - Set 'io.BackendFlags |= ImGuiBackendFlags_HasGamepad' + call io.AddKeyEvent/AddKeyAnalogEvent() with ImGuiKey_Gamepad_XXX keys.
-      - For analog values (0.0f to 1.0f), backend is responsible for handling a dead-zone and rescaling inputs accordingly.
+      - For analog values (0.0f to 1.0f), backend is responsible to handling a dead-zone and rescaling inputs accordingly.
         Backend code will probably need to transform your raw inputs (such as e.g. remapping your 0.2..0.9 raw input range to 0.0..1.0 imgui range, etc.).
    - If you need to share inputs between your game and the Dear ImGui interface, the easiest approach is to go all-or-nothing,
-     with a button combo to toggle the target. Please reach out if you think the game vs navigation input sharing could be improved.
+     with a buttons combo to toggle the target. Please reach out if you think the game vs navigation input sharing could be improved.
 
  - REMOTE INPUTS SHARING & MOUSE EMULATION
    - PS4/PS5 users: Consider emulating a mouse cursor with DualShock touch pad or a spare analog stick as a mouse-emulation fallback.
@@ -204,7 +204,7 @@ CODE
  READ FIRST
  ----------
  - Remember to check the wonderful Wiki: https://github.com/ocornut/imgui/wiki
- - Your code creates the UI every frame of your application loop. If your code doesn't run, the UI is gone!
+ - Your code creates the UI every frame of your application loop, if your code doesn't run the UI is gone!
    The UI can be highly dynamic, there are no construction or destruction steps, less superfluous
    data retention on your side, less state duplication, less state synchronization, fewer bugs.
  - Call and read ImGui::ShowDemoWindow() for demo code demonstrating most features.
@@ -212,7 +212,7 @@ CODE
  - The library is designed to be built from sources. Avoid pre-compiled binaries and packaged versions. See imconfig.h to configure your build.
  - Dear ImGui is an implementation of the IMGUI paradigm (immediate-mode graphical user interface, a term coined by Casey Muratori).
    You can learn about IMGUI principles at http://www.johno.se/book/imgui.html, http://mollyrocket.com/861 & more links in Wiki.
- - Dear ImGui is a "single pass" rasterizing implementation of the IMGUI paradigm, aimed at ease of use and high performance.
+ - Dear ImGui is a "single pass" rasterizing implementation of the IMGUI paradigm, aimed at ease of use and high-performances.
    For every application frame, your UI code will be called only once. This is in contrast to e.g. Unity's implementation of an IMGUI,
    where the UI code is called multiple times ("multiple passes") from a single entry point. There are pros and cons to both approaches.
  - Our origin is on the top-left. In axis aligned bounding boxes, Min = top-left, Max = bottom-right.
@@ -221,10 +221,10 @@ CODE
  - This codebase aims to be highly optimized:
    - A typical idle frame should never call malloc/free.
    - We rely on a maximum of constant-time or O(N) algorithms. Limiting searches/scans as much as possible.
-   - We put particular energy in making sure performance is decent with typical "Debug" build settings as well.
-     Which means we tend to avoid over-relying on "zero-cost abstractions" as they aren't zero-cost at all.
+   - We put particular energy in making sure performances are decent with typical "Debug" build settings as well.
+     Which mean we tend to avoid over-relying on "zero-cost abstraction" as they aren't zero-cost at all.
  - This codebase aims to be both highly opinionated and highly flexible:
-   - This code works because of the things it chooses to solve or not solve.
+   - This code works because of the things it choose to solve or not solve.
    - C++: this is a pragmatic C-ish codebase: we don't use fancy C++ features, we don't include C++ headers,
      and ImGui:: is a namespace. We rarely use member functions (and when we did, I am mostly regretting it now).
      This is to increase compatibility, increase maintainability and facilitate use from other languages.
@@ -232,10 +232,10 @@ CODE
      See FAQ "How can I use my own math types instead of ImVec2/ImVec4?" for details about setting up imconfig.h for that.
      We can optionally export math operators for ImVec2/ImVec4 using IMGUI_DEFINE_MATH_OPERATORS, which we use internally.
    - C++: pay attention that ImVector<> manipulates plain-old-data and does not honor construction/destruction
-     (so don't use ImVector in your code or do so at your own risk!).
-   - Building: We don't use or mandate a build system for the main library.
+     (so don't use ImVector in your code or at our own risk!).
+   - Building: We don't use nor mandate a build system for the main library.
      This is in an effort to ensure that it works in the real world aka with any esoteric build setup.
-     This is also because providing a build system for the main library would be of little value.
+     This is also because providing a build system for the main library would be of little-value.
      The build problems are almost never coming from the main library but from specific backends.
 
 
@@ -248,12 +248,12 @@ CODE
    - or you may '#define IMGUI_USER_CONFIG "my_config_file.h"' globally from your build system to
      specify a custom path for your imconfig.h file and instead not have to modify the default one.
 
- - Overwrite all the source files except for imconfig.h (if you have modified your copy of imconfig.h)
+ - Overwrite all the sources files except for imconfig.h (if you have modified your copy of imconfig.h)
  - Or maintain your own branch where you have imconfig.h modified as a top-most commit which you can regularly rebase over "master".
- - You can also use '#define IMGUI_USER_CONFIG "my_config_file.h"' to redirect configuration to your own file.
+ - You can also use '#define IMGUI_USER_CONFIG "my_config_file.h" to redirect configuration to your own file.
  - Read the "API BREAKING CHANGES" section (below). This is where we list occasional API breaking changes.
    If a function/type has been renamed / or marked obsolete, try to fix the name in your code before it is permanently removed
-   from the public API. If you have a problem with a missing function/symbol, search for its name in the code; there will
+   from the public API. If you have a problem with a missing function/symbols, search for its name in the code, there will
    likely be a comment about it. Please report any issue to the GitHub page!
  - To find out usage of old API, you can add '#define IMGUI_DISABLE_OBSOLETE_FUNCTIONS' in your configuration file.
  - Try to keep your copy of Dear ImGui reasonably up to date!
@@ -263,25 +263,25 @@ CODE
  ---------------------------------------------------------------
  - See https://github.com/ocornut/imgui/wiki/Getting-Started.
  - Run and study the examples and demo in imgui_demo.cpp to get acquainted with the library.
- - In the majority of cases you should be able to use unmodified backend files available in the backends/ folder.
- - Add the Dear ImGui source files + selected backend source files to your projects or use your preferred build system.
+ - In the majority of cases you should be able to use unmodified backends files available in the backends/ folder.
+ - Add the Dear ImGui source files + selected backend source files to your projects or using your preferred build system.
    It is recommended you build and statically link the .cpp files as part of your project and NOT as a shared library (DLL).
  - You can later customize the imconfig.h file to tweak some compile-time behavior, such as integrating Dear ImGui types with your own maths types.
  - When using Dear ImGui, your programming IDE is your friend: follow the declaration of variables, functions and types to find comments about them.
  - Dear ImGui never touches or knows about your GPU state. The only function that knows about GPU is the draw function that you provide.
    Effectively it means you can create widgets at any time in your code, regardless of considerations of being in "update" vs "render"
    phases of your own application. All rendering information is stored into command-lists that you will retrieve after calling ImGui::Render().
- - Refer to the backends and demo applications in the examples/ folder for instructions on how to set up your code.
+ - Refer to the backends and demo applications in the examples/ folder for instruction on how to setup your code.
  - If you are running over a standard OS with a common graphics API, you should be able to use unmodified imgui_impl_*** files from the examples/ folder.
 
 
- WHAT A SIMPLE APPLICATION MAY LOOK LIKE
+ HOW A SIMPLE APPLICATION MAY LOOK LIKE
  --------------------------------------
 
  USING THE EXAMPLE BACKENDS (= imgui_impl_XXX.cpp files from the backends/ folder).
- The sub-folders in examples/ contain example applications following this structure.
+ The sub-folders in examples/ contain examples applications following this structure.
 
-     // Application init: create a dear imgui context, set up some options, load fonts
+     // Application init: create a dear imgui context, setup some options, load fonts
      ImGui::CreateContext();
      ImGuiIO& io = ImGui::GetIO();
      // TODO: Set optional io.ConfigFlags values, e.g. 'io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard' to enable keyboard controls.
@@ -314,7 +314,7 @@ CODE
      ImGui_ImplWin32_Shutdown();
      ImGui::DestroyContext();
 
- To decide whether to dispatch mouse/keyboard inputs to Dear ImGui or to the rest of your application,
+ To decide whether to dispatch mouse/keyboard inputs to Dear ImGui to the rest of your application,
  you should read the 'io.WantCaptureMouse', 'io.WantCaptureKeyboard' and 'io.WantTextInput' flags!
  Please read the FAQ entry "How can I tell whether to dispatch mouse/keyboard to Dear ImGui or my application?" about this.
 
@@ -324,19 +324,19 @@ USING CUSTOM BACKEND / CUSTOM ENGINE
 
 IMPLEMENTING YOUR PLATFORM BACKEND:
  -> see https://github.com/ocornut/imgui/blob/master/docs/BACKENDS.md for basic instructions.
- -> the Platform backends in imgui_impl_XXX.cpp files contain many implementations.
+ -> the Platform backends in impl_impl_XXX.cpp files contain many implementations.
 
 IMPLEMENTING YOUR RenderDrawData() function:
  -> see https://github.com/ocornut/imgui/blob/master/docs/BACKENDS.md
- -> the Renderer Backends in imgui_impl_XXX.cpp files contain many implementations of a ImGui_ImplXXXX_RenderDrawData() function.
+ -> the Renderer Backends in impl_impl_XXX.cpp files contain many implementations of a ImGui_ImplXXXX_RenderDrawData() function.
 
 IMPLEMENTING SUPPORT for ImGuiBackendFlags_RendererHasTextures:
  -> see https://github.com/ocornut/imgui/blob/master/docs/BACKENDS.md
- -> the Renderer Backends in imgui_impl_XXX.cpp files contain many implementations of a ImGui_ImplXXXX_UpdateTexture() function.
+ -> the Renderer Backends in impl_impl_XXX.cpp files contain many implementations of a ImGui_ImplXXXX_UpdateTexture() function.
 
  Basic application/backend skeleton:
 
-     // Application init: create a Dear ImGui context, set up some options, load fonts
+     // Application init: create a Dear ImGui context, setup some options, load fonts
      ImGui::CreateContext();
      ImGuiIO& io = ImGui::GetIO();
      // TODO: set io.ConfigXXX values, e.g.
@@ -348,7 +348,7 @@ IMPLEMENTING SUPPORT for ImGuiBackendFlags_RendererHasTextures:
      // Application main loop
      while (true)
      {
-        // Set up low-level inputs, e.g. on Win32: calling GetKeyboardState(), or write to those fields from your Windows message handlers, etc.
+        // Setup low-level inputs, e.g. on Win32: calling GetKeyboardState(), or write to those fields from your Windows message handlers, etc.
         // (In the examples/ app this is usually done within the ImGui_ImplXXX_NewFrame() function from one of the demo Platform Backends)
         io.DeltaTime = 1.0f/60.0f;              // set the time elapsed since the previous frame (in seconds)
         io.DisplaySize.x = 1920.0f;             // set the current display width
@@ -1500,10 +1500,9 @@ static void             UpdateFontsEndFrame();
 static void             UpdateTexturesNewFrame();
 static void             UpdateTexturesEndFrame();
 static void             UpdateSettings();
-static int              UpdateWindowCalcAllowResizeFlags(ImGuiWindow* window, const ImVec2& pos_anchor, const ImVec2& pos_pivot);
-static int              UpdateWindowManualResize(ImGuiWindow* window, int allow_resize_flags, const ImRect& visibility_rect, const ImVec2& pos_anchor, const ImVec2& pos_pivot);
+static int              UpdateWindowManualResize(ImGuiWindow* window, int* border_hovered, int* border_held, int resize_grip_count, ImU32 resize_grip_col[4], const ImRect& visibility_rect);
 static void             RenderWindowOuterBorders(ImGuiWindow* window);
-static void             RenderWindowDecorations(ImGuiWindow* window, const ImRect& title_bar_rect, bool title_bar_is_highlight, bool handle_borders_and_resize_grips, int allow_resize_flags);
+static void             RenderWindowDecorations(ImGuiWindow* window, const ImRect& title_bar_rect, bool title_bar_is_highlight, bool handle_borders_and_resize_grips, int resize_grip_count, const ImU32 resize_grip_col[4], float resize_grip_draw_size);
 static void             RenderWindowTitleBarContents(ImGuiWindow* window, const ImRect& title_bar_rect, const char* name, bool* p_open);
 static void             RenderDimmedBackgroundBehindWindow(ImGuiWindow* window, ImU32 col);
 static void             RenderDimmedBackgrounds();
@@ -6089,12 +6088,12 @@ static void InitViewportDrawData(ImGuiViewportP* viewport)
 }
 
 // Push a clipping rectangle for both ImGui logic (hit-testing etc.) and low-level ImDrawList rendering.
-// - When using this function it is sane to ensure that floats are perfectly rounded to integer values,
-//   so that e.g. (int)(max.x-min.x) in the user's renderer produces the correct result.
+// - When using this function it is sane to ensure that float are perfectly rounded to integer values,
+//   so that e.g. (int)(max.x-min.x) in user's render produce correct result.
 // - If the code here changes, may need to update code of functions like NextColumn() and PushColumnClipRect():
-//   some frequently called functions which modify both channels and clipping simultaneously tend to use the
+//   some frequently called functions which to modify both channels and clipping simultaneously tend to use the
 //   more specialized SetWindowClipRectBeforeSetChannel() to avoid extraneous updates of underlying ImDrawCmds.
-// - This is analogous to PushFont()/PopFont() in the sense that we are mixing a global stack and a window stack,
+// - This is analogous to PushFont()/PopFont() in the sense that are a mixing a global stack and a window stack,
 //   which in the case of ClipRect is not so problematic but tends to be more restrictive for fonts.
 void ImGui::PushClipRect(const ImVec2& clip_rect_min, const ImVec2& clip_rect_max, bool intersect_with_current_clip_rect)
 {
@@ -6425,7 +6424,6 @@ void ImGui::FindHoveredWindowEx(const ImVec2& pos, bool find_first_and_in_any_vi
             continue;
 
         // Using the clipped AABB, a child window will typically be clipped by its parent (not always)
-        // FIXME: Could use window's AllowResizeFlags to pad independently on each axis?
         ImVec2 hit_padding = (window->Flags & (ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize)) ? padding_regular : padding_for_resize;
         if (!window->OuterRectClipped.ContainsWithPad(pos, hit_padding))
             continue;
@@ -6595,7 +6593,7 @@ void ImGui::SetActiveIdUsingAllKeyboardKeys()
 {
     ImGuiContext& g = *GImGui;
     IM_ASSERT(g.ActiveId != 0);
-    g.ActiveIdUsingNavDirMask = (1 << ImGuiDir_Left) | (1 << ImGuiDir_Right) | (1 << ImGuiDir_Up) | (1 << ImGuiDir_Down);
+    g.ActiveIdUsingNavDirMask = (1 << ImGuiDir_COUNT) - 1;
     g.ActiveIdUsingAllKeyboardKeys = true;
     NavMoveRequestCancel();
 }
@@ -6693,8 +6691,7 @@ bool ImGui::BeginChildEx(const char* name, ImGuiID id, const ImVec2& size_arg, I
     // Forward size
     // Important: Begin() has special processing to switch condition to ImGuiCond_FirstUseEver for a given axis when ImGuiChildFlags_ResizeXXX is set.
     // (the alternative would to store conditional flags per axis, which is possible but more code)
-    // Clamp available size so a non-positive default doesn't enable auto-fit on an axis without AutoResizeX/Y.
-    const ImVec2 size_avail = ImMax(GetContentRegionAvail(), ImVec2(4.0f, 4.0f));
+    const ImVec2 size_avail = GetContentRegionAvail();
     const ImVec2 size_default((child_flags & ImGuiChildFlags_AutoResizeX) ? 0.0f : size_avail.x, (child_flags & ImGuiChildFlags_AutoResizeY) ? 0.0f : size_avail.y);
     ImVec2 size = CalcItemSize(size_arg, size_default.x, size_default.y);
 
@@ -6938,7 +6935,7 @@ static inline ImVec2 CalcWindowMinSize(ImGuiWindow* window)
     return size_min;
 }
 
-static ImVec2 CalcWindowSizeAfterConstraint(ImGuiWindow* window, const ImVec2& size_desired, int resize_axis_mask)
+static ImVec2 CalcWindowSizeAfterConstraint(ImGuiWindow* window, const ImVec2& size_desired)
 {
     ImGuiContext& g = *GImGui;
     ImVec2 new_size = size_desired;
@@ -6955,7 +6952,6 @@ static ImVec2 CalcWindowSizeAfterConstraint(ImGuiWindow* window, const ImVec2& s
             data.Pos = window->Pos;
             data.CurrentSize = window->SizeFull;
             data.DesiredSize = new_size;
-            data.ResizeAxisMask = resize_axis_mask & 0x03;
             g.NextWindowData.SizeCallback(&data);
             new_size = data.DesiredSize;
         }
@@ -6996,8 +6992,8 @@ static ImVec2 CalcWindowAutoFitSize(ImGuiWindow* window, const ImVec2& size_cont
     const float decoration_h_without_scrollbars = window->DecoOuterSizeY1 + window->DecoOuterSizeY2 - window->ScrollbarSizes.y;
     ImVec2 size_pad = window->WindowPadding * 2.0f;
     ImVec2 size_desired;
-    size_desired.x = (axis_mask & 1) ? size_contents.x + size_pad.x + decoration_w_without_scrollbars : window->SizeFull.x;
-    size_desired.y = (axis_mask & 2) ? size_contents.y + size_pad.y + decoration_h_without_scrollbars : window->SizeFull.y;
+    size_desired.x = (axis_mask & 1) ? size_contents.x + size_pad.x + decoration_w_without_scrollbars : window->Size.x;
+    size_desired.y = (axis_mask & 2) ? size_contents.y + size_pad.y + decoration_h_without_scrollbars : window->Size.y;
 
     // Determine maximum window size
     // Child windows are laid within their parent (unless they are also popups/menus) and thus have no restriction
@@ -7015,7 +7011,7 @@ static ImVec2 CalcWindowAutoFitSize(ImGuiWindow* window, const ImVec2& size_cont
 
         // When the window cannot fit all contents (either because of constraints, either because screen is too small),
         // we are growing the size on the other axis to compensate for expected scrollbar. FIXME: Might turn bigger than ViewportSize-WindowPadding.
-        ImVec2 size_auto_fit_after_constraint = CalcWindowSizeAfterConstraint(window, size_auto_fit, axis_mask);
+        ImVec2 size_auto_fit_after_constraint = CalcWindowSizeAfterConstraint(window, size_auto_fit);
         float size_contents_for_scrollbar_x = (axis_mask & 1) ? size_contents.x : window->ContentSize.x; // See #9352. In theory this should use same logic as `window->ScrollbarY = ...` codepath in Begin(). Needs some plumbling.
         float size_contents_for_scrollbar_y = (axis_mask & 2) ? size_contents.y : window->ContentSize.y;
         bool will_have_scrollbar_x = (size_auto_fit_after_constraint.x < size_contents_for_scrollbar_x + size_pad.x + decoration_w_without_scrollbars && !(window->Flags & ImGuiWindowFlags_NoScrollbar) && (window->Flags & ImGuiWindowFlags_HorizontalScrollbar)) || (window->Flags & ImGuiWindowFlags_AlwaysHorizontalScrollbar);
@@ -7033,8 +7029,8 @@ ImVec2 ImGui::CalcWindowNextAutoFitSize(ImGuiWindow* window)
     ImVec2 size_contents_current;
     ImVec2 size_contents_ideal;
     CalcWindowContentSizes(window, &size_contents_current, &size_contents_ideal);
-    ImVec2 size_auto_fit = CalcWindowAutoFitSize(window, size_contents_ideal, 0x03);
-    ImVec2 size_final = CalcWindowSizeAfterConstraint(window, size_auto_fit, 0x03);
+    ImVec2 size_auto_fit = CalcWindowAutoFitSize(window, size_contents_ideal, ~0);
+    ImVec2 size_final = CalcWindowSizeAfterConstraint(window, size_auto_fit);
     return size_final;
 }
 
@@ -7047,24 +7043,9 @@ static ImGuiCol GetWindowBgColorIdx(ImGuiWindow* window)
     return ImGuiCol_WindowBg;
 }
 
-// Keep the requested or derived anchor after constraints, including resizing the other axis, auto-fit and navigation resizing.
-static void CalcResizePosSizeAfterConstraint(ImGuiWindow* window, const ImVec2& size_desired, int resize_axis_mask, const ImVec2& pos_anchor, const ImVec2& pos_pivot, ImVec2* out_pos, ImVec2* out_size)
+static void CalcResizePosSizeFromAnyCorner(ImGuiWindow* window, const ImVec2& corner_target_arg, const ImVec2& corner_norm, ImVec2* out_pos, ImVec2* out_size)
 {
-    *out_size = CalcWindowSizeAfterConstraint(window, size_desired, resize_axis_mask);
-    *out_pos = (pos_anchor.x != FLT_MAX) ? pos_anchor - *out_size * pos_pivot : window->Pos;
-}
-
-// Originally written for resize grips, hence using "corner" terminology, but also used for borders.
-// - corner_norm selects the target corner/border.
-// - resize_axis_mask selects the dragged axes; constraints on the other axis preserve its top/left edge unless explicitly anchored.
-static void CalcResizePosSizeForLocation(ImGuiWindow* window, const ImVec2& target_pos_arg, const ImVec2& corner_norm, int resize_axis_mask, const ImRect& clamp_rect, const ImVec2& pos_anchor, const ImVec2& pos_pivot, ImVec2* out_pos, ImVec2* out_size)
-{
-    // Keep the selected handle within reach. For bottom-right resizing we need Pos+Size >= clamp_rect.Min.
-    const bool window_move_from_title_bar = !(window->BgClickFlags & ImGuiWindowBgClickFlags_Move) && !(window->Flags & ImGuiWindowFlags_NoTitleBar);
-    const ImVec2 clamp_min((resize_axis_mask & 0x01) && corner_norm.x == 1.0f ? clamp_rect.Min.x : -FLT_MAX, (resize_axis_mask & 0x02) && (corner_norm.y == 1.0f || window_move_from_title_bar) ? clamp_rect.Min.y : -FLT_MAX);
-    const ImVec2 clamp_max((resize_axis_mask & 0x01) && corner_norm.x == 0.0f ? clamp_rect.Max.x : +FLT_MAX, (resize_axis_mask & 0x02) && corner_norm.y == 0.0f ? clamp_rect.Max.y : +FLT_MAX);
-
-    ImVec2 target_pos = ImClamp(target_pos_arg, clamp_min, clamp_max);
+    ImVec2 corner_target = corner_target_arg;
     if (window->Flags & ImGuiWindowFlags_ChildWindow) // Clamp resizing of childs within parent
     {
         ImGuiWindow* parent_window = window->ParentWindow;
@@ -7072,269 +7053,238 @@ static void CalcResizePosSizeForLocation(ImGuiWindow* window, const ImVec2& targ
         ImRect limit_rect = parent_window->InnerRect;
         limit_rect.Expand(ImVec2(-ImMax(parent_window->WindowPadding.x, parent_window->WindowBorderSize), -ImMax(parent_window->WindowPadding.y, parent_window->WindowBorderSize)));
         if ((parent_flags & (ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_AlwaysHorizontalScrollbar)) == 0 || (parent_flags & ImGuiWindowFlags_NoScrollbar))
-            target_pos.x = ImClamp(target_pos.x, limit_rect.Min.x, limit_rect.Max.x);
+            corner_target.x = ImClamp(corner_target.x, limit_rect.Min.x, limit_rect.Max.x);
         if (parent_flags & ImGuiWindowFlags_NoScrollbar)
-            target_pos.y = ImClamp(target_pos.y, limit_rect.Min.y, limit_rect.Max.y);
+            corner_target.y = ImClamp(corner_target.y, limit_rect.Min.y, limit_rect.Max.y);
     }
-
-    // Use the requested anchor, or preserve the opposite edge/corner.
-    const ImVec2 pivot = (pos_anchor.x != FLT_MAX) ? pos_pivot : ImVec2((resize_axis_mask & 0x01) ? 1.0f - corner_norm.x : 0.0f, (resize_axis_mask & 0x02) ? 1.0f - corner_norm.y : 0.0f);
-    const ImVec2 anchor = (pos_anchor.x != FLT_MAX) ? pos_anchor : window->Pos + window->Size * pivot;
-
-    // Solve target_pos = anchor + size * (corner_norm - pivot).
-    // - Handles coinciding with the position pivot are disabled by UpdateWindowManualResize().
-    // - Anchored resizing can amplify floating-point error near a pinned edge (e.g. 299 wide window, pivot 0.5,0.5: pressing right border shouldn't override with 298).
-    //   Round the driven dimensions to pixels before constraints can truncate a value just below an integer.
-    ImVec2 size_expected = window->Size;
-    if ((resize_axis_mask & 0x01) && corner_norm.x != pivot.x)
-        size_expected.x = IM_ROUND((target_pos.x - anchor.x) / (corner_norm.x - pivot.x));
-    if ((resize_axis_mask & 0x02) && corner_norm.y != pivot.y)
-        size_expected.y = IM_ROUND((target_pos.y - anchor.y) / (corner_norm.y - pivot.y));
-    CalcResizePosSizeAfterConstraint(window, size_expected, resize_axis_mask, anchor, pivot, out_pos, out_size);
+    ImVec2 pos_min = ImLerp(corner_target, window->Pos, corner_norm);                // Expected window upper-left
+    ImVec2 pos_max = ImLerp(window->Pos + window->Size, corner_target, corner_norm); // Expected window lower-right
+    ImVec2 size_expected = pos_max - pos_min;
+    ImVec2 size_constrained = CalcWindowSizeAfterConstraint(window, size_expected);
+    *out_pos = pos_min;
+    if (corner_norm.x == 0.0f)
+        out_pos->x -= (size_constrained.x - size_expected.x);
+    if (corner_norm.y == 0.0f)
+        out_pos->y -= (size_constrained.y - size_expected.y);
+    *out_size = size_constrained;
 }
 
-// Data for resizing from borders and corner grips.
-struct ImGuiResizeHandleDef
+// Data for resizing from resize grip / corner
+struct ImGuiResizeGripDef
 {
-    int                 AxisMask;
-    ImGuiMouseCursor    MouseCursor;
-    ImVec2              PosN;                   // Handle position: border midpoint or corner                       // == (SegmentN1 + SegmentN2) * 0.5f;
-    ImVec2              PivotN;                 // Default drag anchor; undriven axes preserve their top/left edge  // == ImMax(InnerDir, ImVec2(0.0f, 0.0f));
-    ImVec2              InnerDir;               // Normal toward inside                                             // == ImVec2(1.0f, 1.0f) - PosN * 2.0f;
-    ImVec2              SegmentN1, SegmentN2;   // End positions, normalized (0,0: upper left). Identical for corner grips.
-    float               OuterAngle;             // Border angle toward outside
-    int                 AngleMin12, AngleMax12; // Corner grip arc
+    ImVec2  CornerPosN;
+    ImVec2  InnerDir;
+    int     AngleMin12, AngleMax12;
 };
-static const ImGuiResizeHandleDef GResizeHandleDefs[8] =
+static const ImGuiResizeGripDef resize_grip_def[4] =
 {
-    { 0x01, ImGuiMouseCursor_ResizeEW,   ImVec2(0.0f, 0.5f), ImVec2(1.0f, 0.0f), ImVec2(+1.0f, +0.0f), ImVec2(0.0f, 1.0f), ImVec2(0.0f, 0.0f), IM_PI * 1.00f, 0, 0 }, // Left border
-    { 0x01, ImGuiMouseCursor_ResizeEW,   ImVec2(1.0f, 0.5f), ImVec2(0.0f, 0.0f), ImVec2(-1.0f, +0.0f), ImVec2(1.0f, 0.0f), ImVec2(1.0f, 1.0f), IM_PI * 0.00f, 0, 0 }, // Right border
-    { 0x02, ImGuiMouseCursor_ResizeNS,   ImVec2(0.5f, 0.0f), ImVec2(0.0f, 1.0f), ImVec2(+0.0f, +1.0f), ImVec2(0.0f, 0.0f), ImVec2(1.0f, 0.0f), IM_PI * 1.50f, 0, 0 }, // Upper border
-    { 0x02, ImGuiMouseCursor_ResizeNS,   ImVec2(0.5f, 1.0f), ImVec2(0.0f, 0.0f), ImVec2(+0.0f, -1.0f), ImVec2(1.0f, 1.0f), ImVec2(0.0f, 1.0f), IM_PI * 0.50f, 0, 0 }, // Lower border
-    { 0x03, ImGuiMouseCursor_ResizeNWSE, ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), ImVec2(+1.0f, +1.0f), ImVec2(0.0f, 0.0f), ImVec2(0.0f, 0.0f), 0.0f,          6, 9 }, // Upper-left (Almost never used)
-    { 0x03, ImGuiMouseCursor_ResizeNESW, ImVec2(1.0f, 0.0f), ImVec2(0.0f, 1.0f), ImVec2(-1.0f, +1.0f), ImVec2(1.0f, 0.0f), ImVec2(1.0f, 0.0f), 0.0f,          9, 12 },// Upper-right (Almost never used)
-    { 0x03, ImGuiMouseCursor_ResizeNESW, ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f), ImVec2(+1.0f, -1.0f), ImVec2(0.0f, 1.0f), ImVec2(0.0f, 1.0f), 0.0f,          3, 6 }, // Lower-left
-    { 0x03, ImGuiMouseCursor_ResizeNWSE, ImVec2(1.0f, 1.0f), ImVec2(0.0f, 0.0f), ImVec2(-1.0f, -1.0f), ImVec2(1.0f, 1.0f), ImVec2(1.0f, 1.0f), 0.0f,          0, 3 }, // Lower-right
+    { ImVec2(1, 1), ImVec2(-1, -1), 0, 3 },  // Lower-right
+    { ImVec2(0, 1), ImVec2(+1, -1), 3, 6 },  // Lower-left
+    { ImVec2(0, 0), ImVec2(+1, +1), 6, 9 },  // Upper-left (Unused)
+    { ImVec2(1, 0), ImVec2(-1, +1), 9, 12 }  // Upper-right (Unused)
 };
 
-static ImRect GetWindowResizeHandleRect(ImGuiWindow* window, int handle_n, float inner_size, float outer_size)
+// Data for resizing from borders
+struct ImGuiResizeBorderDef
 {
-    const ImGuiResizeHandleDef& def = GResizeHandleDefs[handle_n];
-    ImRect win_rect = window->Rect();
-    if (def.AxisMask == 0x03)
-    {
-        // Corner grip
-        ImVec2 corner = ImLerp(win_rect.Min, win_rect.Max, def.PosN);
-        ImRect resize_rect(corner - def.InnerDir * outer_size, corner + def.InnerDir * inner_size);
-        if (resize_rect.Min.x > resize_rect.Max.x) ImSwap(resize_rect.Min.x, resize_rect.Max.x);
-        if (resize_rect.Min.y > resize_rect.Max.y) ImSwap(resize_rect.Min.y, resize_rect.Max.y);
-        return resize_rect;
-    }
-    else
-    {
-        // Border
-        if (outer_size == 0.0f)
-            win_rect.Max -= ImVec2(1, 1);
-        const ImVec2 padding = (def.AxisMask == 0x01) ? ImVec2(outer_size, -inner_size) : ImVec2(-inner_size, outer_size);
-        return ImRect(ImLerp(win_rect.Min, win_rect.Max, ImMin(def.SegmentN1, def.SegmentN2)) - padding, ImLerp(win_rect.Min, win_rect.Max, ImMax(def.SegmentN1, def.SegmentN2)) + padding);
-    }
+    ImVec2  InnerDir;               // Normal toward inside
+    ImVec2  SegmentN1, SegmentN2;   // End positions, normalized (0,0: upper left)
+    float   OuterAngle;             // Angle toward outside
+};
+static const ImGuiResizeBorderDef resize_border_def[4] =
+{
+    { ImVec2(+1, 0), ImVec2(0, 1), ImVec2(0, 0), IM_PI * 1.00f }, // Left
+    { ImVec2(-1, 0), ImVec2(1, 0), ImVec2(1, 1), IM_PI * 0.00f }, // Right
+    { ImVec2(0, +1), ImVec2(0, 0), ImVec2(1, 0), IM_PI * 1.50f }, // Up
+    { ImVec2(0, -1), ImVec2(1, 1), ImVec2(0, 1), IM_PI * 0.50f }  // Down
+};
+
+static ImRect GetResizeBorderRect(ImGuiWindow* window, int border_n, float perp_padding, float thickness)
+{
+    ImRect rect = window->Rect();
+    if (thickness == 0.0f)
+        rect.Max -= ImVec2(1, 1);
+    if (border_n == ImGuiDir_Left)  { return ImRect(rect.Min.x - thickness,    rect.Min.y + perp_padding, rect.Min.x + thickness,    rect.Max.y - perp_padding); }
+    if (border_n == ImGuiDir_Right) { return ImRect(rect.Max.x - thickness,    rect.Min.y + perp_padding, rect.Max.x + thickness,    rect.Max.y - perp_padding); }
+    if (border_n == ImGuiDir_Up)    { return ImRect(rect.Min.x + perp_padding, rect.Min.y - thickness,    rect.Max.x - perp_padding, rect.Min.y + thickness);    }
+    if (border_n == ImGuiDir_Down)  { return ImRect(rect.Min.x + perp_padding, rect.Max.y - thickness,    rect.Max.x - perp_padding, rect.Max.y + thickness);    }
+    IM_ASSERT(0);
+    return ImRect();
 }
 
-// 0..3: borders (Left, Right, Up, Down)
-// 4..7: corners (Top-Left, Top-Right, Bottom-Left, Bottom-Right)
-// (prior to 1.93.2 the corner order was: Bottom-Right, Bottom-Left, Top-Left, Top-Right)
-ImGuiID ImGui::GetWindowResizeHandleID(ImGuiWindow* window, int n)
+// 0..3: corners (Lower-right, Lower-left, Unused, Unused)
+ImGuiID ImGui::GetWindowResizeCornerID(ImGuiWindow* window, int n)
 {
-    IM_ASSERT(n >= 0 && n < 8);
+    IM_ASSERT(n >= 0 && n < 4);
     ImGuiID id = window->ID;
     id = ImHashStr("#RESIZE", 0, id);
     id = ImHashData(&n, sizeof(int), id);
     return id;
 }
 
-// You probably shouldn't be using this. If you are, please open a GitHub issue to discuss it.
-// - Programmatic and automatic size changes are currently not reported.
-// - Reported as true while user is interacting with resize handles and will keep return true even if dimensions haven't changed this frame.
-// Making the function available because:
-// - It's faster than polling for all GetWindowResizeHandleID()/GetWindowResizeCornerID()/GetWindowResizeBorderID() identifiers.
-// - I would rather have a point of discovery where I can communicate to people alternative solutions.
-// If you want to disable resizing from specific borders/corners, you can now use SetNextWindowAllowResizeFlags().
-// If you want to wait until manual resizing is done in order to recompute some buffers, you might use !IsAnyItemActive() as well.
-bool ImGui::IsWindowResizingManual(ImGuiWindow* window)
+// Borders (Left, Right, Up, Down)
+ImGuiID ImGui::GetWindowResizeBorderID(ImGuiWindow* window, ImGuiDir dir)
 {
-    return window->ResizingThisFrame; // return window->ResizeBorderHeld != -1;
-}
-
-// allow_resize_flags: bits 0-3: borders, bits 4-7: corners grips
-static int ImGui::UpdateWindowCalcAllowResizeFlags(ImGuiWindow* window, const ImVec2& pos_anchor, const ImVec2& pos_pivot)
-{
-    ImGuiWindowFlags flags = window->Flags;
-    if (window->Collapsed || window->WasActive == false)
-        return 0x00;
-    if ((flags & ImGuiWindowFlags_NoResize) || (window->AutoFitFramesX > 0 && window->AutoFitFramesY > 0)) // If only one of AutoFitFrames is set, it'll be filtered in UpdateWindowManualResize().
-        return 0x00;
-    if ((flags & ImGuiWindowFlags_AlwaysAutoResize) && (window->ChildFlags & (ImGuiChildFlags_ResizeX | ImGuiChildFlags_ResizeY)) == 0)
-        return 0x00;
-
-    ImGuiContext& g = *GImGui;
-    if (g.NextWindowData.HasFlags & ImGuiNextWindowDataFlags_HasAllowResizeFlags)
-        return g.NextWindowData.AllowResizeFlagsVal;
-
-    // Figure out which borders/corner grip we can use
-    // - Child windows can only be resized when they have the flags set. The resize grip allows resizing in both directions, so it should appear only if both flags are set.
-    int allow_resize_flags = 0x00;
-    if (flags & ImGuiWindowFlags_ChildWindow)
-        allow_resize_flags = ((window->ChildFlags & ImGuiChildFlags_ResizeX) ? (1 << ImGuiDir_Right) : 0) | ((window->ChildFlags & ImGuiChildFlags_ResizeY) ? (1 << ImGuiDir_Down) : 0); // Right, Bottom borders
-    else
-        allow_resize_flags = g.IO.ConfigWindowsResizeFromEdges ? ((1 << ImGuiDir_Left) | (1 << ImGuiDir_Right) | (1 << ImGuiDir_Up) | (1 << ImGuiDir_Down)) : 0x00;
-    if ((flags & ImGuiWindowFlags_ChildWindow) && !(flags & ImGuiWindowFlags_Popup))
-        allow_resize_flags |= ((window->ChildFlags & ImGuiChildFlags_ResizeX) && (window->ChildFlags & ImGuiChildFlags_ResizeY)) ? 0x80 : 0x00;
-    else
-        allow_resize_flags |= 0x80 | (g.IO.ConfigWindowsResizeFromEdges ? 0x40 : 0x00);
-
-    // Disable borders and grips which cannot move away from the positioning pivot.
-    if (pos_anchor.x != FLT_MAX)
-    {
-        if (pos_pivot.x == 0.0f) { allow_resize_flags &= ~0x51; } // Left + TL + BL
-        if (pos_pivot.x == 1.0f) { allow_resize_flags &= ~0xA2; } // Right + TR + BR
-        if (pos_pivot.y == 0.0f) { allow_resize_flags &= ~0x34; } // Top + TL + TR
-        if (pos_pivot.y == 1.0f) { allow_resize_flags &= ~0xC8; } // Bottom + BL + BR
-    }
-
-    // Disable borders during single-axis auto-fit; UpdateWindowManualResize() filters the corner grip axes.
-    if (window->AutoFitFramesX > 0) { allow_resize_flags &= ~0x03; } // Left/Right
-    if (window->AutoFitFramesY > 0) { allow_resize_flags &= ~0x0C; } // Top/Bottom
-
-    return allow_resize_flags;
+    IM_ASSERT(dir >= 0 && dir < 4);
+    int n = (int)dir + 4;
+    ImGuiID id = window->ID;
+    id = ImHashStr("#RESIZE", 0, id);
+    id = ImHashData(&n, sizeof(int), id);
+    return id;
 }
 
 // Handle resize for: Resize Grips, Borders, Gamepad
 // Return true when using auto-fit (double-click on resize grip)
-static int ImGui::UpdateWindowManualResize(ImGuiWindow* window, int allow_resize_flags, const ImRect& visibility_rect, const ImVec2& pos_anchor, const ImVec2& pos_pivot)
+static int ImGui::UpdateWindowManualResize(ImGuiWindow* window, int* border_hovered, int* border_held, int resize_grip_count, ImU32 resize_grip_col[4], const ImRect& visibility_rect)
 {
     ImGuiContext& g = *GImGui;
+    ImGuiWindowFlags flags = window->Flags;
 
-    const float grip_draw_size = IM_TRUNC(ImMax(g.FontSize * 1.10f, window->WindowRounding + 1.0f + g.FontSize * 0.2f));
-    const float grip_hover_inner_size = (allow_resize_flags & 0xF0) ? IM_TRUNC(grip_draw_size * 0.75f) : 0.0f;
-    const float grip_hover_outer_size = g.WindowsBorderHoverPadding;
+    if ((flags & ImGuiWindowFlags_NoResize) || window->AutoFitFramesX > 0 || window->AutoFitFramesY > 0)
+        return false;
+    if ((flags & ImGuiWindowFlags_AlwaysAutoResize) && (window->ChildFlags & (ImGuiChildFlags_ResizeX | ImGuiChildFlags_ResizeY)) == 0)
+        return false;
+    if (window->WasActive == false) // Early out to avoid running this code for e.g. a hidden implicit/fallback Debug window.
+        return false;
 
-    // Keep handles available, but only let manual input drive axes which are not auto-fitting (allow_resize_axis_mask adds an additional constraint)
-    const int allow_resize_axis_mask = ((window->AutoFitFramesX > 0) ? 0x00 : 0x01) | ((window->AutoFitFramesY > 0) ? 0x00 : 0x02);
     int ret_auto_fit_mask = 0x00;
+    const float grip_draw_size = IM_TRUNC(ImMax(g.FontSize * 1.35f, window->WindowRounding + 1.0f + g.FontSize * 0.2f));
+    const float grip_hover_inner_size = (resize_grip_count > 0) ? IM_TRUNC(grip_draw_size * 0.75f) : 0.0f;
+    const float grip_hover_outer_size = g.WindowsBorderHoverPadding;
 
     ImRect clamp_rect = visibility_rect;
     const bool window_move_from_title_bar = !(window->BgClickFlags & ImGuiWindowBgClickFlags_Move) && !(window->Flags & ImGuiWindowFlags_NoTitleBar);
     if (window_move_from_title_bar)
         clamp_rect.Min.y -= window->TitleBarHeight;
 
-    // Resize grips and borders are on menu layer
-    window->DC.NavLayerCurrent = ImGuiNavLayer_Menu;
     ImVec2 pos_target(FLT_MAX, FLT_MAX);
     ImVec2 size_target(FLT_MAX, FLT_MAX);
-    const bool has_pos_anchor = (pos_anchor.x != FLT_MAX);
 
-    // Manual resize grips and borders. Process grips first to preserve priority at overlapping corners.
+    // Resize grips and borders are on layer 1
+    window->DC.NavLayerCurrent = ImGuiNavLayer_Menu;
+
+    // Manual resize grips
     PushID("#RESIZE");
-    for (int n = 0; n < 8; n++)
+    for (int resize_grip_n = 0; resize_grip_n < resize_grip_count; resize_grip_n++)
     {
-        const int handle_n = (n + 4) & 7; // Grips 4..7, then borders 0..3
-        if ((allow_resize_flags & (1 << handle_n)) == 0)
-            continue;
-        const ImGuiResizeHandleDef& def = GResizeHandleDefs[handle_n];
-        const bool is_border = (def.AxisMask != 0x03);
+        const ImGuiResizeGripDef& def = resize_grip_def[resize_grip_n];
+        const ImVec2 corner = ImLerp(window->Pos, window->Pos + window->Size, def.CornerPosN);
 
         // Using the FlattenChilds button flag we make the resize button accessible even if we are hovering over a child window
         bool hovered, held;
-        ImRect handle_rect = GetWindowResizeHandleRect(window, handle_n, grip_hover_inner_size, grip_hover_outer_size);
-        ImGuiID handle_id = window->GetID(handle_n); // == GetWindowResizeHandleID(handle_n)
-        ItemAdd(handle_rect, handle_id, NULL, ImGuiItemFlags_NoNav);
-        ButtonBehavior(handle_rect, handle_id, &hovered, &held, ImGuiButtonFlags_FlattenChildren | ImGuiButtonFlags_NoNavFocus);
-        //GetForegroundDrawList(window)->AddRect(handle_rect.Min, handle_rect.Max, IM_COL32(255, 255, 0, 255));
-
-        if (is_border && hovered && g.HoveredIdTimer <= WINDOWS_RESIZE_FROM_EDGES_FEEDBACK_TIMER)
-            hovered = false;
+        ImRect resize_rect(corner - def.InnerDir * grip_hover_outer_size, corner + def.InnerDir * grip_hover_inner_size);
+        if (resize_rect.Min.x > resize_rect.Max.x) ImSwap(resize_rect.Min.x, resize_rect.Max.x);
+        if (resize_rect.Min.y > resize_rect.Max.y) ImSwap(resize_rect.Min.y, resize_rect.Max.y);
+        ImGuiID resize_grip_id = window->GetID(resize_grip_n); // == GetWindowResizeCornerID()
+        ItemAdd(resize_rect, resize_grip_id, NULL, ImGuiItemFlags_NoNav);
+        ButtonBehavior(resize_rect, resize_grip_id, &hovered, &held, ImGuiButtonFlags_FlattenChildren | ImGuiButtonFlags_NoNavFocus);
+        //GetForegroundDrawList(window)->AddRect(resize_rect.Min, resize_rect.Max, IM_COL32(255, 255, 0, 255));
         if (hovered || held)
-            SetMouseCursor(def.MouseCursor);
-        if (hovered)
-            window->ResizeHandleHovered = (signed char)handle_n;
-        if (!held)
-            continue;
+            SetMouseCursor((resize_grip_n & 1) ? ImGuiMouseCursor_ResizeNESW : ImGuiMouseCursor_ResizeNWSE);
 
-        // Enable feedback regardless of being limited
-        window->ResizingThisFrame = true;
-        window->ResizeHandleHeld = (signed char)handle_n;
-        int resize_axis_mask = (def.AxisMask & allow_resize_axis_mask);
-        if (resize_axis_mask == 0x00)
-            continue;
-
-        // Account for pixel-rounded positioning in the grab offset, keeping the correction fixed for this drag.
-        if (g.ActiveIdIsJustActivated && has_pos_anchor)
-        {
-            const ImVec2 offset = window->Pos - (pos_anchor - window->Size * pos_pivot);
-            if (def.AxisMask & 1) { g.ActiveIdClickOffset.x += offset.x; }
-            if (def.AxisMask & 2) { g.ActiveIdClickOffset.y += offset.y; }
-        }
-
-        if (g.IO.MouseDoubleClicked[0])
+        if (held && g.IO.MouseDoubleClicked[0])
         {
             // Auto-fit when double-clicking
-            // - Double-clicking a border auto-fits this axis, preserving the requested anchor or the opposite edge.
-            // - Corner grips auto-fit available axes, preserving the requested anchor or the top-left corner.
-            const ImVec2 pivot = has_pos_anchor ? pos_pivot : (is_border ? def.PivotN : ImVec2(0, 0));
-            const ImVec2 anchor = has_pos_anchor ? pos_anchor : window->Pos + window->Size * pivot;
-            ImVec2 size_desired = CalcWindowAutoFitSize(window, window->ContentSizeIdeal, resize_axis_mask);
-            if ((resize_axis_mask & 0x01) == 0) { size_desired.x = window->SizeFull.x; }
-            if ((resize_axis_mask & 0x02) == 0) { size_desired.y = window->SizeFull.y; }
-            CalcResizePosSizeAfterConstraint(window, size_desired, resize_axis_mask, anchor, pivot, &pos_target, &size_target);
-            ret_auto_fit_mask |= resize_axis_mask; // Both axes for unrestricted grips
-            if (size_target.x != window->SizeFull.x) { ret_auto_fit_mask |= 0x01; }
-            if (size_target.y != window->SizeFull.y) { ret_auto_fit_mask |= 0x02; }
-            window->ResizeHandleHovered = window->ResizeHandleHeld = (signed char)-1; // So handle doesn't show highlighted at new position
+            ImVec2 size_auto_fit = CalcWindowAutoFitSize(window, window->ContentSizeIdeal, ~0);
+            size_target = CalcWindowSizeAfterConstraint(window, size_auto_fit);
+            ret_auto_fit_mask = 0x03; // Both axes
             ClearActiveID();
         }
-        else
+        else if (held)
         {
-            // Switch to relative resizing mode when handle geometry moved (e.g. resizing a child altering parent scroll), in order to avoid resizing feedback loop.
+            // Resize from any of the four corners
+            // We don't use an incremental MouseDelta but rather compute an absolute target size based on mouse position
+            ImVec2 clamp_min = ImVec2(def.CornerPosN.x == 1.0f ? clamp_rect.Min.x : -FLT_MAX, (def.CornerPosN.y == 1.0f || (def.CornerPosN.y == 0.0f && window_move_from_title_bar)) ? clamp_rect.Min.y : -FLT_MAX);
+            ImVec2 clamp_max = ImVec2(def.CornerPosN.x == 0.0f ? clamp_rect.Max.x : +FLT_MAX, def.CornerPosN.y == 0.0f ? clamp_rect.Max.y : +FLT_MAX);
+            ImVec2 corner_target = g.IO.MousePos - g.ActiveIdClickOffset + ImLerp(def.InnerDir * grip_hover_outer_size, def.InnerDir * -grip_hover_inner_size, def.CornerPosN); // Corner of the window corresponding to our corner grip
+            corner_target = ImClamp(corner_target, clamp_min, clamp_max);
+            CalcResizePosSizeFromAnyCorner(window, corner_target, def.CornerPosN, &pos_target, &size_target);
+        }
+
+        // Only lower-left grip is visible before hovering/activating
+        const bool resize_grip_visible = held || hovered || (resize_grip_n == 0 && (window->Flags & ImGuiWindowFlags_ChildWindow) == 0);
+        if (resize_grip_visible)
+            resize_grip_col[resize_grip_n] = GetColorU32(held ? ImGuiCol_ResizeGripActive : hovered ? ImGuiCol_ResizeGripHovered : ImGuiCol_ResizeGrip);
+    }
+
+    int resize_border_mask = 0x00;
+    if (window->Flags & ImGuiWindowFlags_ChildWindow)
+        resize_border_mask |= ((window->ChildFlags & ImGuiChildFlags_ResizeX) ? 0x02 : 0) | ((window->ChildFlags & ImGuiChildFlags_ResizeY) ? 0x08 : 0);
+    else
+        resize_border_mask = g.IO.ConfigWindowsResizeFromEdges ? 0x0F : 0x00;
+    for (int border_n = 0; border_n < 4; border_n++)
+    {
+        if ((resize_border_mask & (1 << border_n)) == 0)
+            continue;
+        const ImGuiResizeBorderDef& def = resize_border_def[border_n];
+        const ImGuiAxis axis = (border_n == ImGuiDir_Left || border_n == ImGuiDir_Right) ? ImGuiAxis_X : ImGuiAxis_Y;
+
+        bool hovered, held;
+        ImRect border_rect = GetResizeBorderRect(window, border_n, grip_hover_inner_size, g.WindowsBorderHoverPadding);
+        ImGuiID border_id = window->GetID(border_n + 4); // == GetWindowResizeBorderID()
+        ItemAdd(border_rect, border_id, NULL, ImGuiItemFlags_NoNav);
+        ButtonBehavior(border_rect, border_id, &hovered, &held, ImGuiButtonFlags_FlattenChildren | ImGuiButtonFlags_NoNavFocus);
+        //GetForegroundDrawList(window)->AddRect(border_rect.Min, border_rect.Max, IM_COL32(255, 255, 0, 255));
+        if (hovered && g.HoveredIdTimer <= WINDOWS_RESIZE_FROM_EDGES_FEEDBACK_TIMER)
+            hovered = false;
+        if (hovered || held)
+            SetMouseCursor((axis == ImGuiAxis_X) ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_ResizeNS);
+        if (held && g.IO.MouseDoubleClicked[0])
+        {
+            // Double-clicking bottom or right border auto-fit on this axis
+            // FIXME: Support top and right borders: rework CalcResizePosSizeFromAnyCorner() to be reusable in both cases.
+            if (border_n == 1 || border_n == 3) // Right and bottom border
+            {
+                ImVec2 size_auto_fit = CalcWindowAutoFitSize(window, window->ContentSizeIdeal, 1 << axis);
+                size_target[axis] = CalcWindowSizeAfterConstraint(window, size_auto_fit)[axis];
+                ret_auto_fit_mask |= (1 << axis);
+                hovered = held = false; // So border doesn't show highlighted at new position
+            }
+            ClearActiveID();
+        }
+        else if (held)
+        {
+            // Switch to relative resizing mode when border geometry moved (e.g. resizing a child altering parent scroll), in order to avoid resizing feedback loop.
             // Currently only using relative mode on resizable child windows, as the problem to solve is more likely noticeable for them, but could apply for all windows eventually.
             // FIXME: May want to generalize this idiom at lower-level, so more widgets can use it!
             const bool just_scrolled_manually_while_resizing = (g.WheelingWindow != NULL && g.WheelingWindowScrolledFrame == g.FrameCount && IsWindowChildOf(window, g.WheelingWindow, false));
             if (g.ActiveIdIsJustActivated || just_scrolled_manually_while_resizing)
             {
-                g.WindowResizeHandleExpectedRect = handle_rect;
+                g.WindowResizeBorderExpectedRect = border_rect;
                 g.WindowResizeRelativeMode = false;
             }
-            if ((window->Flags & ImGuiWindowFlags_ChildWindow) && memcmp(&g.WindowResizeHandleExpectedRect, &handle_rect, sizeof(ImRect)) != 0)
+            if ((window->Flags & ImGuiWindowFlags_ChildWindow) && memcmp(&g.WindowResizeBorderExpectedRect, &border_rect, sizeof(ImRect)) != 0)
                 g.WindowResizeRelativeMode = true;
-            //g.WindowResizeRelativeMode = true; // [DEBUG] Force relative resizing for all mouse drags to compare behavior.
 
-            // Resize from any of the four corners or borders.
-            // We don't use an incremental MouseDelta but rather compute an absolute target size based on mouse position.
-            const ImVec2 target_offset = ImLerp(window->Pos, window->Pos + window->Size, def.PosN) - handle_rect.Min; // Match ButtonBehavior() padding above.
-            const ImVec2 target_abs = g.IO.MousePos - g.ActiveIdClickOffset + target_offset;
-            ImVec2 target = target_abs;
+            const ImVec2 border_curr = (window->Pos + ImMin(def.SegmentN1, def.SegmentN2) * window->Size);
+            const float border_target_rel_mode_for_axis = border_curr[axis] + g.IO.MouseDelta[axis];
+            const float border_target_abs_mode_for_axis = g.IO.MousePos[axis] - g.ActiveIdClickOffset[axis] + g.WindowsBorderHoverPadding; // Match ButtonBehavior() padding above.
 
-            // Keep the opposite corner/edge even if relative resizing suppresses movement on one axis.
-            const ImVec2 pivot = has_pos_anchor ? pos_pivot : def.PivotN;
-            const ImVec2 anchor = has_pos_anchor ? pos_anchor : window->Pos + window->Size * pivot;
+            // Use absolute mode position
+            ImVec2 border_target = window->Pos;
+            border_target[axis] = border_target_abs_mode_for_axis;
+
+            // Use relative mode target for child window, ignore resize when moving back toward the ideal absolute position.
+            bool ignore_resize = false;
             if (g.WindowResizeRelativeMode)
             {
                 //GetForegroundDrawList()->AddText(GetMainViewport()->WorkPos, IM_COL32_WHITE, "Relative Mode");
-
-                // Relative resizing must use the same logical handle position as the absolute target above.
-                // When anchored, reconstruct it from the anchor/pivot instead of the pixel-rounded window->Pos,
-                // since ActiveIdClickOffset already accounts for that rounding. Otherwise, use the displayed handle.
-                target = anchor + (def.PosN - pivot) * window->Size + g.IO.MouseDelta;
-
-                // Ignore each axis independently when moving back toward the ideal absolute position.
-                for (int axis = 0; axis < 2; axis++)
-                    if (g.IO.MouseDelta[axis] == 0.0f || (target[axis] != target_abs[axis] && (g.IO.MouseDelta[axis] > 0.0f) == (target[axis] > target_abs[axis])))
-                        resize_axis_mask &= ~(1 << axis);
+                border_target[axis] = border_target_rel_mode_for_axis;
+                if (g.IO.MouseDelta[axis] == 0.0f || (g.IO.MouseDelta[axis] > 0.0f) == (border_target_rel_mode_for_axis > border_target_abs_mode_for_axis))
+                    ignore_resize = true;
             }
 
             // Clamp, apply
-            if (resize_axis_mask != 0x00)
-                CalcResizePosSizeForLocation(window, target, def.PosN, resize_axis_mask, clamp_rect, anchor, pivot, &pos_target, &size_target);
+            ImVec2 clamp_min(border_n == ImGuiDir_Right ? clamp_rect.Min.x : -FLT_MAX, border_n == ImGuiDir_Down || (border_n == ImGuiDir_Up && window_move_from_title_bar) ? clamp_rect.Min.y : -FLT_MAX);
+            ImVec2 clamp_max(border_n == ImGuiDir_Left ? clamp_rect.Max.x : +FLT_MAX, border_n == ImGuiDir_Up ? clamp_rect.Max.y : +FLT_MAX);
+            border_target = ImClamp(border_target, clamp_min, clamp_max);
+            if (!ignore_resize)
+                CalcResizePosSizeFromAnyCorner(window, border_target, ImMin(def.SegmentN1, def.SegmentN2), &pos_target, &size_target);
         }
+        if (hovered)
+            *border_hovered = border_n;
+        if (held)
+            *border_held = border_n;
     }
     PopID();
 
@@ -7342,7 +7292,8 @@ static int ImGui::UpdateWindowManualResize(ImGuiWindow* window, int allow_resize
     window->DC.NavLayerCurrent = ImGuiNavLayer_Main;
 
     // Navigation resize (keyboard/gamepad)
-    // Must run during Begin(), where this window's size constraints and callback are available.
+    // FIXME: This cannot be moved to NavUpdateWindowing() because CalcWindowSizeAfterConstraint() need to callback into user.
+    // Not even sure the callback works here.
     if (g.NavWindowingTarget && g.NavWindowingTarget->RootWindow == window)
     {
         ImVec2 nav_resize_dir;
@@ -7350,38 +7301,20 @@ static int ImGui::UpdateWindowManualResize(ImGuiWindow* window, int allow_resize
             nav_resize_dir = GetKeyMagnitude2d(ImGuiKey_LeftArrow, ImGuiKey_RightArrow, ImGuiKey_UpArrow, ImGuiKey_DownArrow);
         if (g.NavInputSource == ImGuiInputSource_Gamepad)
             nav_resize_dir = GetKeyMagnitude2d(ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadDpadDown);
-
-        // Prefer the bottom-right grip, then another available grip. Otherwise select a border on each axis.
-        const int nav_resize_grip = (allow_resize_flags & 0x80) ? 3 : (allow_resize_flags & 0x40) ? 2 : (allow_resize_flags & 0x20) ? 1 : (allow_resize_flags & 0x10) ? 0 : -1;
-        const int nav_resize_border_x = (allow_resize_flags & (1 << ImGuiDir_Right)) ? ImGuiDir_Right : ImGuiDir_Left;
-        const int nav_resize_border_y = (allow_resize_flags & (1 << ImGuiDir_Down)) ? ImGuiDir_Down : ImGuiDir_Up;
-        const ImVec2 nav_resize_corner = (nav_resize_grip != -1) ? GResizeHandleDefs[nav_resize_grip + 4].PosN : ImVec2(nav_resize_border_x == ImGuiDir_Right ? 1.0f : 0.0f, nav_resize_border_y == ImGuiDir_Down ? 1.0f : 0.0f);
-        if ((allow_resize_axis_mask & 0x01) == 0 || (allow_resize_flags & 0xF3) == 0 || (has_pos_anchor && nav_resize_corner.x == pos_pivot.x))
-            nav_resize_dir.x = g.NavWindowingAccumDeltaSize.x = 0.0f;
-        if ((allow_resize_axis_mask & 0x02) == 0 || (allow_resize_flags & 0xFC) == 0 || (has_pos_anchor && nav_resize_corner.y == pos_pivot.y))
-            nav_resize_dir.y = g.NavWindowingAccumDeltaSize.y = 0.0f;
         if (nav_resize_dir.x != 0.0f || nav_resize_dir.y != 0.0f)
         {
-            // Arrows move the selected handle: moving a left/top handle right/down shrinks the window.
-            // Grips preserve their opposite corner; borders preserve the other axis's top/left edge.
-            const ImVec2 resize_pivot = has_pos_anchor ? pos_pivot : ImVec2((nav_resize_grip != -1 || nav_resize_dir.x != 0.0f) ? 1.0f - nav_resize_corner.x : 0.0f, (nav_resize_grip != -1 || nav_resize_dir.y != 0.0f) ? 1.0f - nav_resize_corner.y : 0.0f);
-            const ImVec2 resize_anchor = has_pos_anchor ? pos_anchor : window->Pos + window->Size * resize_pivot;
-            nav_resize_dir.x *= (nav_resize_corner.x > resize_pivot.x) ? 1.0f : -1.0f;
-            nav_resize_dir.y *= (nav_resize_corner.y > resize_pivot.y) ? 1.0f : -1.0f;
             const float NAV_RESIZE_SPEED = 600.0f;
             const float resize_step = NAV_RESIZE_SPEED * g.IO.DeltaTime * GetScale();
             g.NavWindowingAccumDeltaSize += nav_resize_dir * resize_step;
+            g.NavWindowingAccumDeltaSize = ImMax(g.NavWindowingAccumDeltaSize, clamp_rect.Min - window->Pos - window->Size); // We need Pos+Size >= clmap_rect.Min, so Size >= clmap_rect.Min - Pos, so size_delta >= clmap_rect.Min - window->Pos - window->Size
             g.NavWindowingToggleLayer = false;
             g.NavHighlightItemUnderNav = true;
-            window->ResizeHandleHeld = (signed char)((nav_resize_grip != -1) ? nav_resize_grip + 4 : (nav_resize_dir.x != 0.0f ? nav_resize_border_x : nav_resize_border_y));
-            window->ResizingThisFrame = true;
+            resize_grip_col[0] = GetColorU32(ImGuiCol_ResizeGripActive);
             ImVec2 accum_floored = ImTrunc(g.NavWindowingAccumDeltaSize);
             if (accum_floored.x != 0.0f || accum_floored.y != 0.0f)
             {
                 // FIXME-NAV: Should store and accumulate into a separate size buffer to handle sizing constraints properly, right now a constraint will make us stuck.
-                const int resize_axis_mask = (accum_floored.x != 0.0f ? 0x01 : 0x00) | (accum_floored.y != 0.0f ? 0x02 : 0x00);
-                ImVec2 corner_target = resize_anchor + (window->SizeFull + accum_floored) * (nav_resize_corner - resize_pivot);
-                CalcResizePosSizeForLocation(window, corner_target, nav_resize_corner, resize_axis_mask, clamp_rect, resize_anchor, resize_pivot, &pos_target, &size_target);
+                size_target = CalcWindowSizeAfterConstraint(window, window->SizeFull + accum_floored);
                 g.NavWindowingAccumDeltaSize -= accum_floored;
             }
         }
@@ -7401,9 +7334,9 @@ static int ImGui::UpdateWindowManualResize(ImGuiWindow* window, int allow_resize
     if (old_pos.x != window->Pos.x || old_pos.y != window->Pos.y || old_size.x != window->SizeFull.x || old_size.y != window->SizeFull.y)
         MarkIniSettingsDirty(window);
 
-    // Recalculate next expected handle coordinates after applying the resize.
-    if (window->ResizeHandleHeld != -1)
-        g.WindowResizeHandleExpectedRect = GetWindowResizeHandleRect(window, window->ResizeHandleHeld, grip_hover_inner_size, grip_hover_outer_size);
+    // Recalculate next expected border expected coordinates
+    if (*border_held != -1)
+        g.WindowResizeBorderExpectedRect = GetResizeBorderRect(window, *border_held, grip_hover_inner_size, g.WindowsBorderHoverPadding);
 
     return ret_auto_fit_mask;
 }
@@ -7418,9 +7351,9 @@ static inline void ClampWindowPos(ImGuiWindow* window, const ImRect& visibility_
 
 static void RenderWindowOuterSingleBorder(ImGuiWindow* window, int border_n, ImU32 border_col, float border_size)
 {
-    const ImGuiResizeHandleDef& def = GResizeHandleDefs[border_n];
+    const ImGuiResizeBorderDef& def = resize_border_def[border_n];
     const float rounding = window->WindowRounding;
-    const ImRect border_r = GetWindowResizeHandleRect(window, border_n, rounding, 0.0f);
+    const ImRect border_r = GetResizeBorderRect(window, border_n, rounding, 0.0f);
     window->DrawList->PathArcTo(ImLerp(border_r.Min, border_r.Max, def.SegmentN1) + ImVec2(0.5f, 0.5f) + def.InnerDir * rounding, rounding, def.OuterAngle - IM_PI * 0.25f, def.OuterAngle);
     window->DrawList->PathArcTo(ImLerp(border_r.Min, border_r.Max, def.SegmentN2) + ImVec2(0.5f, 0.5f) + def.InnerDir * rounding, rounding, def.OuterAngle, def.OuterAngle + IM_PI * 0.25f);
     window->DrawList->PathStroke(border_col, border_size);
@@ -7435,17 +7368,15 @@ static void ImGui::RenderWindowOuterBorders(ImGuiWindow* window)
         window->DrawList->AddRect(window->Pos, window->Pos + window->Size, border_col, window->WindowRounding, window->WindowBorderSize);
     else if (border_size > 0.0f)
     {
-        if (window->ChildFlags & ImGuiChildFlags_ResizeX) // Similar code as 'resize_border_mask' computation in Begin() but we specifically only always draw explicit child resize border.
+        if (window->ChildFlags & ImGuiChildFlags_ResizeX) // Similar code as 'resize_border_mask' computation in UpdateWindowManualResize() but we specifically only always draw explicit child resize border.
             RenderWindowOuterSingleBorder(window, 1, border_col, border_size);
         if (window->ChildFlags & ImGuiChildFlags_ResizeY)
             RenderWindowOuterSingleBorder(window, 3, border_col, border_size);
     }
-    const bool border_hovered = window->ResizeHandleHovered >= 0 && window->ResizeHandleHovered <= 3;
-    const bool border_held = window->ResizeHandleHeld >= 0 && window->ResizeHandleHeld <= 3;
-    if (border_hovered || border_held)
+    if (window->ResizeBorderHovered != -1 || window->ResizeBorderHeld != -1)
     {
-        const int border_n = border_held ? window->ResizeHandleHeld : window->ResizeHandleHovered;
-        const ImU32 border_col_resizing = GetColorU32(border_held ? ImGuiCol_SeparatorActive : ImGuiCol_SeparatorHovered);
+        const int border_n = (window->ResizeBorderHeld != -1) ? window->ResizeBorderHeld : window->ResizeBorderHovered;
+        const ImU32 border_col_resizing = GetColorU32((window->ResizeBorderHeld != -1) ? ImGuiCol_SeparatorActive : ImGuiCol_SeparatorHovered);
         RenderWindowOuterSingleBorder(window, border_n, border_col_resizing, ImMax(2.0f, window->WindowBorderSize)); // Thicker than usual
     }
     if (g.Style.FrameBorderSize > 0 && !(window->Flags & ImGuiWindowFlags_NoTitleBar))
@@ -7457,7 +7388,7 @@ static void ImGui::RenderWindowOuterBorders(ImGuiWindow* window)
 
 // Draw background and borders
 // Draw and handle scrollbars
-void ImGui::RenderWindowDecorations(ImGuiWindow* window, const ImRect& title_bar_rect, bool title_bar_is_highlight, bool handle_borders_and_resize_grips, int allow_resize_flags)
+void ImGui::RenderWindowDecorations(ImGuiWindow* window, const ImRect& title_bar_rect, bool title_bar_is_highlight, bool handle_borders_and_resize_grips, int resize_grip_count, const ImU32 resize_grip_col[4], float resize_grip_draw_size)
 {
     ImGuiContext& g = *GImGui;
     ImGuiStyle& style = g.Style;
@@ -7529,28 +7460,18 @@ void ImGui::RenderWindowDecorations(ImGuiWindow* window, const ImRect& title_bar
             Scrollbar(ImGuiAxis_Y);
 
         // Render resize grips (after their input handling so we don't have a frame of latency)
-        if (allow_resize_flags & 0xF0)
+        if (handle_borders_and_resize_grips && !(flags & ImGuiWindowFlags_NoResize))
         {
-            const float grip_draw_size = IM_TRUNC(ImMax(g.FontSize * 1.10f, window->WindowRounding + 1.0f + g.FontSize * 0.2f));
-            for (int resize_grip_n = 0; resize_grip_n < 4; resize_grip_n++)
+            for (int resize_grip_n = 0; resize_grip_n < resize_grip_count; resize_grip_n++)
             {
-                if ((allow_resize_flags & (1 << (resize_grip_n + 4))) == 0)
-                    continue;
-
-                // Only Bottom-Right grip (resize_grip_n==3) is visible before hovering/activating
-                const bool is_held = window->ResizeHandleHeld == (resize_grip_n + 4);
-                const bool is_hovered = window->ResizeHandleHovered == (resize_grip_n + 4);
-                const bool is_visible = is_held || is_hovered || (resize_grip_n == 3 && (window->Flags & ImGuiWindowFlags_ChildWindow) == 0);
-                if (!is_visible)
-                    continue;
-                const ImU32 col = GetColorU32(is_held ? ImGuiCol_ResizeGripActive : is_hovered ? ImGuiCol_ResizeGripHovered : ImGuiCol_ResizeGrip);
+                const ImU32 col = resize_grip_col[resize_grip_n];
                 if ((col & IM_COL32_A_MASK) == 0)
                     continue;
-                const ImGuiResizeHandleDef& grip = GResizeHandleDefs[resize_grip_n + 4];
-                const ImVec2 corner = ImLerp(window->Pos, window->Pos + window->Size, grip.PosN);
+                const ImGuiResizeGripDef& grip = resize_grip_def[resize_grip_n];
+                const ImVec2 corner = ImLerp(window->Pos, window->Pos + window->Size, grip.CornerPosN);
                 const float border_inner = IM_ROUND(window_border_size * 0.5f);
-                window->DrawList->PathLineTo(corner + grip.InnerDir * ((resize_grip_n == 1 || resize_grip_n == 2) ? ImVec2(border_inner, grip_draw_size) : ImVec2(grip_draw_size, border_inner)));
-                window->DrawList->PathLineTo(corner + grip.InnerDir * ((resize_grip_n == 1 || resize_grip_n == 2) ? ImVec2(grip_draw_size, border_inner) : ImVec2(border_inner, grip_draw_size)));
+                window->DrawList->PathLineTo(corner + grip.InnerDir * ((resize_grip_n & 1) ? ImVec2(border_inner, resize_grip_draw_size) : ImVec2(resize_grip_draw_size, border_inner)));
+                window->DrawList->PathLineTo(corner + grip.InnerDir * ((resize_grip_n & 1) ? ImVec2(resize_grip_draw_size, border_inner) : ImVec2(border_inner, resize_grip_draw_size)));
                 window->DrawList->PathArcToFast(ImVec2(corner.x + grip.InnerDir.x * (window_rounding + border_inner), corner.y + grip.InnerDir.y * (window_rounding + border_inner)), window_rounding, grip.AngleMin12, grip.AngleMax12);
                 window->DrawList->PathFillConvex(col);
             }
@@ -7828,13 +7749,10 @@ bool ImGui::Begin(const char* name, bool* p_open, ImGuiWindowFlags flags)
     // Process SetNextWindow***() calls
     // (FIXME: Consider splitting the HasXXX flags into X/Y components)
     bool window_pos_set_by_api = false;
-    ImVec2 window_pos_anchor(FLT_MAX, FLT_MAX), window_pos_pivot;
     bool window_size_x_set_by_api = false, window_size_y_set_by_api = false;
     if (g.NextWindowData.HasFlags & ImGuiNextWindowDataFlags_HasPos)
     {
         window_pos_set_by_api = (window->SetWindowPosAllowFlags & g.NextWindowData.PosCond) != 0;
-        if (window_pos_set_by_api)
-            window_pos_anchor = g.NextWindowData.PosVal;
         if (window_pos_set_by_api && ImLengthSqr(g.NextWindowData.PosPivotVal) > 0.00001f)
         {
             // May be processed on the next frame if this is our first frame and we are measuring size
@@ -7979,8 +7897,7 @@ bool ImGui::Begin(const char* name, bool* p_open, ImGuiWindowFlags flags)
         window->FontRefSize = g.FontSize; // Lock this to discourage calling window->CalcFontSize() outside of current window.
 
         // Depending on condition we use previous or current window size to compare against contents size to decide if a scrollbar should be visible.
-        // - Those flags will be altered further down in the function depending on more conditions.
-        // - Can't just copy window_size_*_set_by_api -> use_current_size_for_scrollbar_*: because we can't tell if window was resized with same contents or if contents will adapt to new size. (#7252)
+        // Those flags will be altered further down in the function depending on more conditions.
         bool use_current_size_for_scrollbar_x = window_just_created;
         bool use_current_size_for_scrollbar_y = window_just_created;
         if (window_size_x_set_by_api && window->ContentSizeExplicit.x != 0.0f)
@@ -8030,12 +7947,12 @@ bool ImGui::Begin(const char* name, bool* p_open, ImGuiWindowFlags flags)
         // - Using SetNextWindowSize() overrides ImGuiWindowFlags_AlwaysAutoResize, so it can be used on tooltips/popups, etc.
         // - We still process initial auto-fit on collapsed windows to get a window width, but otherwise don't honor ImGuiWindowFlags_AlwaysAutoResize when collapsed.
         // - Auto-fit may only grow window during the first few frames.
-        int size_auto_fit_mask = 0x00;
         {
             const bool size_auto_fit_x_always = !window_size_x_set_by_api && (flags & ImGuiWindowFlags_AlwaysAutoResize) && !window->Collapsed;
             const bool size_auto_fit_y_always = !window_size_y_set_by_api && (flags & ImGuiWindowFlags_AlwaysAutoResize) && !window->Collapsed;
             const bool size_auto_fit_x_current = !window_size_x_set_by_api && (window->AutoFitFramesX > 0);
             const bool size_auto_fit_y_current = !window_size_y_set_by_api && (window->AutoFitFramesY > 0);
+            int size_auto_fit_mask = 0;
             if (size_auto_fit_x_always || size_auto_fit_x_current)
                 size_auto_fit_mask |= (1 << ImGuiAxis_X);
             if (size_auto_fit_y_always || size_auto_fit_y_current)
@@ -8064,7 +7981,7 @@ bool ImGui::Begin(const char* name, bool* p_open, ImGuiWindowFlags flags)
         }
 
         // Apply minimum/maximum window size constraints and final size
-        window->SizeFull = CalcWindowSizeAfterConstraint(window, window->SizeFull, size_auto_fit_mask);
+        window->SizeFull = CalcWindowSizeAfterConstraint(window, window->SizeFull);
         window->Size = window->Collapsed && !(flags & ImGuiWindowFlags_ChildWindow) ? window->TitleBarRect().GetSize() : window->SizeFull;
 
         // POSITION
@@ -8089,8 +8006,6 @@ bool ImGui::Begin(const char* name, bool* p_open, ImGuiWindowFlags flags)
 
         if (window->SetWindowPosVal.x != FLT_MAX)
         {
-            window_pos_anchor = window->SetWindowPosVal;
-            window_pos_pivot = window->SetWindowPosPivot;
             const ImVec2 backup_pos_val = window->SetWindowPosVal;
             SetWindowPos(window, window->SetWindowPosVal - window->Size * window->SetWindowPosPivot, 0); // Position given a pivot (e.g. for centering)
             if (window->HiddenFramesCannotSkipItems != 0)
@@ -8153,20 +8068,31 @@ bool ImGui::Begin(const char* name, bool* p_open, ImGuiWindowFlags flags)
         // Decide if we are going to handle borders and resize grips
         // 'window->SkipItems' is not updated yet so for child windows we rely on ParentWindow to avoid submitting decorations. (#8815)
         // Whenever we add support for full decorated child windows we will likely make this logic more general.
-        const bool handle_borders_and_resize_grips = ((flags & ImGuiWindowFlags_ChildWindow) && window->ParentWindow->SkipItems) ? false : true;
+        bool handle_borders_and_resize_grips = true;
+        if ((flags & ImGuiWindowFlags_ChildWindow) && window->ParentWindow->SkipItems)
+            handle_borders_and_resize_grips = false;
 
         // Handle manual resize: Resize Grips, Borders, Gamepad
-        int allow_resize_flags = 0x00;
-        window->ResizingThisFrame = false;
-        window->ResizeHandleHovered = window->ResizeHandleHeld = (signed char)-1;
-        if (handle_borders_and_resize_grips && (allow_resize_flags = UpdateWindowCalcAllowResizeFlags(window, window_pos_anchor, window_pos_pivot)) != 0x00)
-        {
-            const int auto_fit_mask = UpdateWindowManualResize(window, allow_resize_flags, visibility_rect, window_pos_anchor, window_pos_pivot);
-            if (auto_fit_mask & (1 << ImGuiAxis_X))
-                use_current_size_for_scrollbar_x = true;
-            if (auto_fit_mask & (1 << ImGuiAxis_Y))
-                use_current_size_for_scrollbar_y = true;
-        }
+        // Child windows can only be resized when they have the flags set. The resize grip allows resizing in both directions, so it should appear only if both flags are set.
+        int border_hovered = -1, border_held = -1;
+        ImU32 resize_grip_col[4] = {};
+        int resize_grip_count;
+        if ((flags & ImGuiWindowFlags_ChildWindow) && !(flags & ImGuiWindowFlags_Popup))
+            resize_grip_count = ((window->ChildFlags & ImGuiChildFlags_ResizeX) && (window->ChildFlags & ImGuiChildFlags_ResizeY)) ? 1 : 0;
+        else
+            resize_grip_count = g.IO.ConfigWindowsResizeFromEdges ? 2 : 1; // Allow resize from lower-left if we have the mouse cursor feedback for it.
+
+        const float resize_grip_draw_size = IM_TRUNC(ImMax(g.FontSize * 1.10f, window->WindowRounding + 1.0f + g.FontSize * 0.2f));
+        if (handle_borders_and_resize_grips && !window->Collapsed)
+            if (int auto_fit_mask = UpdateWindowManualResize(window, &border_hovered, &border_held, resize_grip_count, &resize_grip_col[0], visibility_rect))
+            {
+                if (auto_fit_mask & (1 << ImGuiAxis_X))
+                    use_current_size_for_scrollbar_x = true;
+                if (auto_fit_mask & (1 << ImGuiAxis_Y))
+                    use_current_size_for_scrollbar_y = true;
+            }
+        window->ResizeBorderHovered = (signed char)border_hovered;
+        window->ResizeBorderHeld = (signed char)border_held;
 
         // SCROLLBAR VISIBILITY
 
@@ -8179,13 +8105,6 @@ bool ImGui::Begin(const char* name, bool* p_open, ImGuiWindowFlags flags)
             ImVec2 avail_size_from_current_frame = ImVec2(window->SizeFull.x, window->SizeFull.y - (window->DecoOuterSizeY1 + window->DecoOuterSizeY2));
             ImVec2 avail_size_from_last_frame = window->InnerRect.GetSize() + scrollbar_sizes_from_last_frame;
             ImVec2 needed_size_from_last_frame = window_just_created ? ImVec2(0, 0) : window->ContentSize + window->WindowPadding * 2.0f;
-
-            // Remove scrollbars immediately when enlarging. Preserve previous-size behavior when shrinking measured content.
-            if (window_size_x_set_by_api && avail_size_from_current_frame.x > avail_size_from_last_frame.x)
-                use_current_size_for_scrollbar_x = true;
-            if (window_size_y_set_by_api && avail_size_from_current_frame.y > avail_size_from_last_frame.y)
-                use_current_size_for_scrollbar_y = true;
-
             float size_for_scrollbars_x = use_current_size_for_scrollbar_x ? avail_size_from_current_frame.x : avail_size_from_last_frame.x;
             float size_for_scrollbars_y = use_current_size_for_scrollbar_y ? avail_size_from_current_frame.y : avail_size_from_last_frame.y;
             bool scrollbar_x_prev = window->ScrollbarX;
@@ -8302,7 +8221,7 @@ bool ImGui::Begin(const char* name, bool* p_open, ImGuiWindowFlags flags)
             // Handle title bar, scrollbar, resize grips and resize borders
             const ImGuiWindow* window_to_highlight = g.NavWindowingTarget ? g.NavWindowingTarget : g.NavWindow;
             const bool title_bar_is_highlight = want_focus || (window_to_highlight && window->RootWindowForTitleBarHighlight == window_to_highlight->RootWindowForTitleBarHighlight);
-            RenderWindowDecorations(window, title_bar_rect, title_bar_is_highlight, handle_borders_and_resize_grips, allow_resize_flags);
+            RenderWindowDecorations(window, title_bar_rect, title_bar_is_highlight, handle_borders_and_resize_grips, resize_grip_count, resize_grip_col, resize_grip_draw_size);
 
             if (render_decorations_in_parent)
                 window->DrawList = &window->DrawListInst;
@@ -8958,7 +8877,6 @@ void ImGui::SetWindowCollapsed(const char* name, bool collapsed, ImGuiCond cond)
         SetWindowCollapsed(window, collapsed, cond);
 }
 
-// SetNextWindowPos() anchors resizing at its pivot when applied, disabling handles on pinned edges. Call every frame to keep this anchor.
 void ImGui::SetNextWindowPos(const ImVec2& pos, ImGuiCond cond, const ImVec2& pivot)
 {
     ImGuiContext& g = *GImGui;
@@ -9049,16 +8967,6 @@ void ImGui::SetNextWindowChildFlags(ImGuiChildFlags flags, bool enabled)
     g.NextWindowData.ChildFlagsSet = enabled ? (g.NextWindowData.ChildFlagsSet | flags) : (g.NextWindowData.ChildFlagsSet & ~flags);
     g.NextWindowData.ChildFlagsClear = !enabled ? (g.NextWindowData.ChildFlagsClear | flags) : (g.NextWindowData.ChildFlagsClear & ~flags);
     g.NextWindowData.HasFlags |= ImGuiNextWindowDataFlags_HasChildFlags;
-}
-
-// 0-3: borders (ImGuiDir_Left, etc.), 4-7: corners (tl, tr, bl, br). Intentionally not exposed as named flags.
-// Bypass pivot based filtering: a call to SetNextWindowPos() pivot would lock certain directions.
-// Selects the handles available to mouse and keyboard/gamepad resizing.
-void ImGui::SetNextWindowAllowResizeFlags(int resize_flags)
-{
-    ImGuiContext& g = *GImGui;
-    g.NextWindowData.HasFlags |= ImGuiNextWindowDataFlags_HasAllowResizeFlags;
-    g.NextWindowData.AllowResizeFlagsVal = resize_flags;
 }
 
 ImDrawList* ImGui::GetWindowDrawList()
@@ -10363,8 +10271,8 @@ static ImGuiID LastItemOverlayButtonForNullId(ImGuiMouseButton mouse_button)
 // [BETA] Building block for disambiguation between single-click and double-click.
 // - Returns 1 on single-click but delayed by io.MouseSingleClickDelay (which is always > io.MouseDoubleClickTime) after mouse release.
 // - Returns 2+ on double-click and subsequent repeated clicks.
-// In order to use that to replicate Windows Explorer's "click on label to rename after a delay",
-// When the function returns 1 for a delayed single click, you can add further tests:
+// In order use that to replicate Windows Explorer's "click on label to rename after a delay",
+// When the function returns 1 for a delayed single click, you can add with further tests:
 // - If you want to test that the mouse position AT THE TIME of the click (before the delay): you can use the 'io.MouseClickedPos[mouse_button]' position.
 // - If you want to test that the mouse position is still over the item at the end of delay: you can use '&& IsItemHovered()'.
 // - If you want to test that the item was selected or the sole selection AT THE TIME of the click (before the delay): you can test for 'g.LastActiveIdWasSelected' or 'g.LastActiveIdWasSoleSelected'.
@@ -10621,7 +10529,7 @@ static void ImGui::UpdateMouseInputs()
     // - FIXME: When we can distinguish e.g. touchpad scroll events from mouse ones, we'll set this accordingly based on input source.
     io.MouseWheelRequestAxisSwap = io.KeyShift && !io.ConfigMacOSXBehaviors;
 
-    // Round mouse position to avoid spreading non-rounded position (e.g. UpdateWindowManualResize doesn't support them well)
+    // Round mouse position to avoid spreading non-rounded position (e.g. UpdateManualResize doesn't support them well)
     if (IsMousePosValid(&io.MousePos))
         io.MousePos = g.MouseLastValidPos = ImFloor(io.MousePos);
 
@@ -11244,7 +11152,7 @@ bool ImGui::Shortcut(ImGuiKeyChord key_chord, ImGuiInputFlags flags, ImGuiID own
 // - ErrorLog()
 //-----------------------------------------------------------------------------
 
-// Verify ABI compatibility between caller code and compiled version of Dear ImGui. This helps detect some build issues.
+// Verify ABI compatibility between caller code and compiled version of Dear ImGui. This helps detects some build issues.
 // Called by IMGUI_CHECKVERSION().
 // Verify that the type sizes are matching between the calling file's compilation unit and imgui.cpp's compilation unit
 // If this triggers you have mismatched headers and compiled code versions.
@@ -11252,7 +11160,7 @@ bool ImGui::Shortcut(ImGuiKeyChord key_chord, ImGuiInputFlags flags, ImGuiID own
 // - It could be because of mismatched configuration #define, compilation settings, packing pragma etc.
 //   THE CONFIGURATION SETTINGS MENTIONED IN imconfig.h MUST BE SET FOR ALL COMPILATION UNITS INVOLVED WITH DEAR IMGUI.
 //   Which is why it is required you put them in your imconfig file (and NOT only before including imgui.h).
-//   Otherwise it is possible that different compilation units would see different structure layouts.
+//   Otherwise it is possible that different compilation units would see different structure layout.
 //   If you don't want to modify imconfig.h you can use the IMGUI_USER_CONFIG define to change filename.
 bool ImGui::DebugCheckVersionAndDataLayout(const char* version, size_t sz_io, size_t sz_style, size_t sz_vec2, size_t sz_vec4, size_t sz_vert, size_t sz_idx)
 {
@@ -11272,7 +11180,7 @@ bool ImGui::DebugCheckVersionAndDataLayout(const char* version, size_t sz_io, si
 // windows, table column contents size used for auto-resizing columns, group size).
 // This was causing issues and ambiguities and we needed to retire that.
 // 2022/08/05 (1.89): extending contents size boundaries REQUIRES AN ITEM TO BE SUBMITTED. However we gated the new logic behind a '#ifndef IMGUI_DISABLE_OBSOLETE_FUNCTIONS' block.
-// 2025/06/25 (1.92): removed the legacy path and turned it into an assert. It was a mistake that there was a #ifndef before: our obsolescence schedule gets pushed back a bit more :(
+// 2025/06/25 (1.92): removed the legacy path and turned into an assert. It was a mistake that there was a #ifndef before: our obsolescence schedule gets pushed back a bit more :(
 //
 //  Previously this would make the window content size ~200x200:
 //    Begin(...) + SetCursorScreenPos(GetCursorScreenPos() + ImVec2(200,200)) + End();                      // NOT OK ANYMORE
@@ -11286,11 +11194,11 @@ bool ImGui::DebugCheckVersionAndDataLayout(const char* version, size_t sz_io, si
 //
 // Advanced:
 // - For reference, old logic was causing issues because it meant that SetCursorScreenPos(GetCursorScreenPos())
-//   had a side-effect on layout! In particular this caused problems when computing group boundaries.
+//   had a side-effect on layout! In particular this caused problem to compute group boundaries.
 //   e.g. BeginGroup() + SomeItem() + SetCursorScreenPos(GetCursorScreenPos()) + EndGroup() would cause the
 //   group to be taller because auto-sizing generally adds padding on bottom and right side.
 // - While this code is a little twisted, no-one would expect SetXXX(GetXXX()) to have a side-effect.
-//   Using vertical alignment patterns would frequently trigger this sort of issue.
+//   Using vertical alignment patterns would frequently trigger this sorts of issue.
 // - See https://github.com/ocornut/imgui/issues/5548 for more details.
 void ImGui::ErrorCheckUsingSetCursorPosToExtendParentBoundaries()
 {
@@ -11349,10 +11257,10 @@ static void ImGui::ErrorCheckNewFrameSanityChecks()
     IM_ASSERT(g.Style.WindowBorderHoverPadding > 0.0f                   && "Invalid style setting!"); // Required otherwise cannot resize from borders.
     IM_ASSERT(g.Style.WindowMenuButtonPosition == ImGuiDir_None || g.Style.WindowMenuButtonPosition == ImGuiDir_Left || g.Style.WindowMenuButtonPosition == ImGuiDir_Right);
     IM_ASSERT(g.Style.ColorButtonPosition == ImGuiDir_Left || g.Style.ColorButtonPosition == ImGuiDir_Right);
-    IM_ASSERT(ImIsPowerOfTwoOrZero(g.IO.ConfigColorEditFlags & ImGuiColorEditFlags_DisplayMask_));  // Check 0 or 1 option selected, not more.
-    IM_ASSERT(ImIsPowerOfTwoOrZero(g.IO.ConfigColorEditFlags & ImGuiColorEditFlags_DataTypeMask_)); // "
-    IM_ASSERT(ImIsPowerOfTwoOrZero(g.IO.ConfigColorEditFlags & ImGuiColorEditFlags_PickerMask_));   // "
-    IM_ASSERT(ImIsPowerOfTwoOrZero(g.IO.ConfigColorEditFlags & ImGuiColorEditFlags_InputMask_));    // "
+    IM_ASSERT(ImIsPowerOfTwo(g.IO.ConfigColorEditFlags & ImGuiColorEditFlags_DisplayMask_));  // Check only 1 option is selected
+    IM_ASSERT(ImIsPowerOfTwo(g.IO.ConfigColorEditFlags & ImGuiColorEditFlags_DataTypeMask_)); // "
+    IM_ASSERT(ImIsPowerOfTwo(g.IO.ConfigColorEditFlags & ImGuiColorEditFlags_PickerMask_));   // "
+    IM_ASSERT(ImIsPowerOfTwo(g.IO.ConfigColorEditFlags & ImGuiColorEditFlags_InputMask_));    // "
 
     IM_ASSERT(g.Style.TreeLinesFlags == ImGuiTreeNodeFlags_DrawLinesNone || g.Style.TreeLinesFlags == ImGuiTreeNodeFlags_DrawLinesFull || g.Style.TreeLinesFlags == ImGuiTreeNodeFlags_DrawLinesToNodes);
     IM_ASSERT(g.IO.MouseSingleClickDelay > g.IO.MouseDoubleClickTime);
@@ -11731,9 +11639,9 @@ bool ImGui::ItemAdd(const ImRect& bb, ImGuiID id, const ImRect* nav_bb_arg, ImGu
         // Runs prior to clipping early-out
         //  (a) So that NavInitRequest can be honored, for newly opened windows to select a default widget
         //  (b) So that we can scroll up/down past clipped items. This adds a small O(N) cost to regular navigation requests
-        //      unfortunately, but it is still limited to one window. It may not scale very well for windows with tens of
-        //      thousands of items, but at least NavMoveRequest is only set on user interaction, aka maximum once a frame.
-        //      We could early out with "if (is_clipped && !g.NavInitRequest) return false;" but then we wouldn't be able
+        //      unfortunately, but it is still limited to one window. It may not scale very well for windows with ten of
+        //      thousands of item, but at least NavMoveRequest is only set on user interaction, aka maximum once a frame.
+        //      We could early out with "if (is_clipped && !g.NavInitRequest) return false;" but when we wouldn't be able
         //      to reach unclipped widgets. This would work if user had explicit scrolling control (e.g. mapped on a stick).
         // We intentionally don't check if g.NavWindow != NULL because g.NavAnyRequest should only be set when it is non null.
         // If we crash on a NULL g.NavWindow we need to fix the bug elsewhere.
@@ -11885,16 +11793,10 @@ void ImGui::ItemSize(const ImVec2& size, float text_baseline_y)
 IM_MSVC_RUNTIME_CHECKS_RESTORE
 
 // Gets back to previous line and continue with horizontal layout
-// - offset_from_start_x == 0 : follow right after previous item (COMMON)
-// - offset_from_start_x != 0 : align to specified x position (relative to window/group left) // (UNCOMMON) READ WARNING BELOW
-// - spacing_w < 0            : use default spacing if offset_from_start_x == 0 (COMMON), no spacing if offset_from_start_x != 0
-// - spacing_w >= 0           : enforce spacing amount (COMMON)
-// WARNING CONFUSING LEGACY API DESIGN.
-// - When using offset_from_start_x != 0.0f the position is affected by group/columns.
-// - It's a unique legacy API thing, initially designed to allow passing hard-coded values e.g. SameLine(100).
-// - But it means the value are not compatible with neither window-local GetCursorPos() neither absolute GetCursorScreenPos(). 
-// - The way forward is likely that we will redesign low-level layout helper.
-// - Consider manipulating cursor position instead of using this if it gets confusing. See #9057 for details.
+//      offset_from_start_x == 0 : follow right after previous item
+//      offset_from_start_x != 0 : align to specified x position (relative to window/group left)
+//      spacing_w < 0            : use default spacing if offset_from_start_x == 0, no spacing if offset_from_start_x != 0
+//      spacing_w >= 0           : enforce spacing amount
 void ImGui::SameLine(float offset_from_start_x, float spacing_w)
 {
     ImGuiContext& g = *GImGui;
@@ -12313,8 +12215,8 @@ ImVec2 ImGui::ScrollToRectEx(ImGuiWindow* window, const ImRect& item_rect, ImGui
     //GetForegroundDrawList(window)->AddRect(scroll_rect.Min, scroll_rect.Max, IM_COL32_WHITE); // [DEBUG]
 
     // Check that only one behavior is selected per axis
-    IM_ASSERT(ImIsPowerOfTwoOrZero(flags & ImGuiScrollFlags_MaskX_));
-    IM_ASSERT(ImIsPowerOfTwoOrZero(flags & ImGuiScrollFlags_MaskY_));
+    IM_ASSERT((flags & ImGuiScrollFlags_MaskX_) == 0 || ImIsPowerOfTwo(flags & ImGuiScrollFlags_MaskX_));
+    IM_ASSERT((flags & ImGuiScrollFlags_MaskY_) == 0 || ImIsPowerOfTwo(flags & ImGuiScrollFlags_MaskY_));
 
     // Defaults
     ImGuiScrollFlags in_flags = flags;
@@ -13128,10 +13030,10 @@ ImVec2 ImGui::FindBestWindowPosForPopupEx(const ImVec2& ref_pos, const ImVec2& s
     // Combo Box policy (we want a connecting edge)
     if (policy == ImGuiPopupPositionPolicy_ComboBox)
     {
-        const ImGuiDir preferred_dirs[] = { ImGuiDir_Down, ImGuiDir_Right, ImGuiDir_Left, ImGuiDir_Up };
-        for (int n = (*last_dir != ImGuiDir_None) ? -1 : 0; n < IM_COUNTOF(preferred_dirs); n++)
+        const ImGuiDir dir_preferred_order[ImGuiDir_COUNT] = { ImGuiDir_Down, ImGuiDir_Right, ImGuiDir_Left, ImGuiDir_Up };
+        for (int n = (*last_dir != ImGuiDir_None) ? -1 : 0; n < ImGuiDir_COUNT; n++)
         {
-            const ImGuiDir dir = (n == -1) ? *last_dir : preferred_dirs[n];
+            const ImGuiDir dir = (n == -1) ? *last_dir : dir_preferred_order[n];
             if (n != -1 && dir == *last_dir) // Already tried this direction?
                 continue;
             ImVec2 pos;
@@ -13150,10 +13052,10 @@ ImVec2 ImGui::FindBestWindowPosForPopupEx(const ImVec2& ref_pos, const ImVec2& s
     // (Always first try the direction we used on the last frame, if any)
     if (policy == ImGuiPopupPositionPolicy_Tooltip || policy == ImGuiPopupPositionPolicy_Default)
     {
-        const ImGuiDir preferred_dirs[] = { ImGuiDir_Right, ImGuiDir_Down, ImGuiDir_Up, ImGuiDir_Left };
-        for (int n = (*last_dir != ImGuiDir_None) ? -1 : 0; n < IM_COUNTOF(preferred_dirs); n++)
+        const ImGuiDir dir_preferred_order[ImGuiDir_COUNT] = { ImGuiDir_Right, ImGuiDir_Down, ImGuiDir_Up, ImGuiDir_Left };
+        for (int n = (*last_dir != ImGuiDir_None) ? -1 : 0; n < ImGuiDir_COUNT; n++)
         {
-            const ImGuiDir dir = (n == -1) ? *last_dir : preferred_dirs[n];
+            const ImGuiDir dir = (n == -1) ? *last_dir : dir_preferred_order[n];
             if (n != -1 && dir == *last_dir) // Already tried this direction?
                 continue;
 

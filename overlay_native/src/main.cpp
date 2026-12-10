@@ -241,13 +241,15 @@ static void ensure_imgui(void* ctx, int height) {
         // роняет драйвер NVIDIA при отрисовке внутри игры.
         float scale = height > 0
             ? std::fmax(1.0f, std::fmin(2.5f, height / 720.0f)) : 1.0f;
+        if (const char* fs = std::getenv("POWN_OVERLAY_FONT_SCALE"))
+            scale = (float)std::atof(fs);
         ImFontConfig fcfg;
         fcfg.FontDataOwnedByAtlas = false;
         fcfg.OversampleH = 2;
         fcfg.OversampleV = 1;
         static const ImWchar ranges[] = {0x0020, 0x00FF, 0x0400, 0x045F, 0};
         io.Fonts->AddFontFromMemoryTTF((void*)kFontRegular, (int)kFontRegularLen,
-                                       13.0f * scale, &fcfg, ranges);
+                                       13.0f, &fcfg, ranges);
         ImGui::GetStyle().FontSizeBase = 13.0f * scale;
         OverlayUI_SetupStyle();
         g_imgui_ctx = true;
@@ -266,8 +268,9 @@ static void ensure_imgui(void* ctx, int height) {
         io2.DeltaTime = 1.0f / 60.0f;
         ImGui_ImplOpenGL3_NewFrame();
         ImGui::NewFrame();
-        ImGui::GetBackgroundDrawList()->AddText(ImVec2(-2000, -2000),
-                                               IM_COL32_WHITE, "warmup");
+        // Прогреваем весь интерфейс: к первому реальному кадру все глифы
+        // уже растеризованы и текстура шрифта загружена.
+        DrawOverlayUI();
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
         io2.DisplaySize = saved;
@@ -365,8 +368,50 @@ static void render_frame(Display* dpy, Window win, int width, int height) {
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
     static int frames = 0;
-    if (std::getenv("POWN_OVERLAY_DEBUG") && (frames++ % 300) == 0)
-        std::fprintf(stderr, "[pownoverlay] frame %dx%d\n", width, height);
+    if (std::getenv("POWN_OVERLAY_DEBUG") && (frames++ % 100) == 0) {
+        ImTextureData* td = ImGui::GetIO().Fonts->TexData;
+        std::fprintf(stderr, "[pownoverlay] frame %dx%d fonttex=%dx%d status=%d id=%lld\n",
+                     width, height, td ? td->Width : 0, td ? td->Height : 0,
+                     td ? (int)td->Status : -1,
+                     td ? (long long)td->GetTexID() : -1);
+    }
+
+    static int dbg_frames = 0;
+    if (std::getenv("POWN_OVERLAY_DEBUG") && dbg_frames < 4) {
+        ++dbg_frames;
+        if (dbg_frames == 3) {
+            ImGuiIO& dio = ImGui::GetIO();
+            ImFont* f = ImGui::GetFont();
+            std::fprintf(stderr,
+                "[pownoverlay] fonts=%d current=%s size=%.1f A=%d CYR=%d tex=%d\n",
+                dio.Fonts->Fonts.Size, f ? f->GetDebugName() : "?",
+                ImGui::GetFontSize(),
+                f ? (int)f->IsGlyphInFont('A') : -1,
+                f ? (int)f->IsGlyphInFont(0x0411) : -1,
+                dio.Fonts->TexData ? (int)dio.Fonts->TexData->Status : -1);
+
+            if (dio.Fonts->TexData) {
+                ImTextureData* td = dio.Fonts->TexData;
+                auto bind_tex = (void (*)(unsigned, unsigned))
+                    real_sym_global("libGL.so.1", "glBindTexture");
+                auto get_tex = (void (*)(unsigned, int, unsigned, unsigned, void*))
+                    real_sym_global("libGL.so.1", "glGetTexImage");
+                std::fprintf(stderr, "[pownoverlay] fonttex %dx%d id=%lld fmt=%d\n",
+                             td->Width, td->Height, (long long)td->GetTexID(),
+                             (int)td->Format);
+                if (bind_tex && get_tex && td->GetTexID()) {
+                    static unsigned char px[1024 * 1024 * 4];
+                    bind_tex(0x0DE1, (unsigned)(size_t)td->GetTexID());
+                    get_tex(0x0DE1, 0, 0x1908, 0x1401, px);
+                    int nonzero = 0, total = td->Width * td->Height;
+                    for (int i = 3; i < total * 4; i += 4)
+                        if (px[i]) ++nonzero;
+                    std::fprintf(stderr, "[pownoverlay] fonttex nonzero=%d/%d\n",
+                                 nonzero, total);
+                }
+            }
+        }
+    }
 }
 
 extern "C" int XNextEvent(Display* dpy, XEvent* ev) {
