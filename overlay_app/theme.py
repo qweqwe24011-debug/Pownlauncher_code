@@ -46,12 +46,13 @@ QWidget {{
     color: {TEXT_PRIMARY};
 }}
 QFrame#panel {{
-    background: transparent;
-    border: none;
+    background: rgba(30, 30, 32, 235);
+    border: 1px solid rgba(255, 255, 255, 30);
+    border-radius: 14px;
 }}
 QFrame#topbar {{
-    background: rgba(34, 34, 35, 235);
-    border: 2px solid {STONE_BORDER};
+    background: transparent;
+    border-bottom: 1px solid rgba(255, 255, 255, 22);
 }}
 QLabel {{
     background: transparent;
@@ -81,6 +82,7 @@ QPushButton {{
     background: {STONE_DARK};
     color: {TEXT_PRIMARY};
     border: none;
+    border-radius: 4px;
     padding: 7px 12px;
 }}
 QPushButton:hover {{
@@ -108,6 +110,7 @@ QPushButton#tab {{
     padding: 4px;
     font-size: 15px;
     background: transparent;
+    border-radius: 6px;
 }}
 QPushButton#tab:hover {{
     background: {STONE_DARK};
@@ -120,6 +123,7 @@ QComboBox {{
     background: {BG_INPUT};
     color: {TEXT_PRIMARY};
     border: 2px solid {STONE_BORDER};
+    border-radius: 4px;
     padding: 6px;
     selection-background-color: {ACCENT};
 }}

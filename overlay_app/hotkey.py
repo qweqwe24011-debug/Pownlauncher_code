@@ -31,9 +31,14 @@ def _norm(key) -> str:
     """pynput-клавиша -> короткое имя ('ctrl', 'shift', 'o', 'f5', ...)."""
     from pynput.keyboard import KeyCode
     if isinstance(key, KeyCode):
-        if key.char:
+        if key.char and key.char.isprintable():
             return key.char.lower()
-        return f"vk{key.vk}"
+        # При Ctrl/Shift char может быть управляющим символом или None:
+        # восстанавливаем букву/цифру из vk (keysym на X11, VK на Windows).
+        vk = key.vk
+        if vk and 0x20 <= vk <= 0x7E:
+            return chr(vk).lower()
+        return f"vk{vk}"
     name = getattr(key, "name", None)
     if name:
         return _ALIASES.get(name.lower(), name.lower())

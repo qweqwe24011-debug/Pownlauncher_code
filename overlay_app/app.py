@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import time
 
 from PySide6.QtCore import QLockFile, Qt, QTimer
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QShortcut
@@ -77,6 +78,7 @@ class OverlayWindow(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._backdrop_alpha = int(max(0.15, min(1.0, opts.opacity)) * 255)
+        self._last_toggle = 0.0
 
         self._pid_timer = QTimer(self)
         self._pid_timer.timeout.connect(self._check_game)
@@ -89,11 +91,10 @@ class OverlayWindow(QWidget):
 
         self._build()
 
-        if not self._hotkey_ok:
-            # Глобальная клавиша не зарегистрировалась (Wayland и т.п.) —
-            # хотя бы локальная, чтобы оверлей можно было закрыть.
-            self._local_shortcut = QShortcut(QKeySequence(self.opts.hotkey), self)
-            self._local_shortcut.activated.connect(self.toggle)
+        # Локальная копия хоткея: страхует глобальный слушатель, когда окно
+        # в фокусе; дебаунс в toggle() не даёт сработать дважды.
+        self._local_shortcut = QShortcut(QKeySequence(self.opts.hotkey), self)
+        self._local_shortcut.activated.connect(self.toggle)
 
     # ---------- построение интерфейса ----------
 
@@ -102,10 +103,18 @@ class OverlayWindow(QWidget):
         outer.setContentsMargins(24, 16, 24, 24)
         outer.setSpacing(0)
 
-        # Прозрачная «сцена»: игра видна вокруг и между элементами.
+        # Прозрачная «сцена»: игра видна вокруг компактной панели.
+        row = QHBoxLayout()
+        row.addStretch(1)
         self.panel = QFrame()
         self.panel.setObjectName("panel")
-        outer.addWidget(self.panel)
+        self.panel.setMaximumSize(1100, 740)
+        self.panel.setMinimumSize(720, 460)
+        row.addWidget(self.panel, 6)
+        row.addStretch(1)
+        outer.addStretch(1)
+        outer.addLayout(row, 7)
+        outer.addStretch(1)
 
         pl = QVBoxLayout(self.panel)
         pl.setContentsMargins(0, 0, 0, 0)
@@ -139,13 +148,13 @@ class OverlayWindow(QWidget):
         tb.addSpacing(8)
         tb.addWidget(self.page_title)
         tb.addStretch(1)
-        hint = QLabel(f"{self.opts.hotkey} · показать/скрыть" if self._hotkey_ok
-                      else "горячая клавиша недоступна")
-        hint.setObjectName("muted")
-        tb.addWidget(hint)
+        if not self._hotkey_ok:
+            hint = QLabel("⚠ глобальная клавиша недоступна")
+            hint.setObjectName("muted")
+            tb.addWidget(hint)
         close_btn = QPushButton("✕")
         close_btn.setFixedWidth(34)
-        close_btn.setToolTip("Скрыть оверлей (Esc)")
+        close_btn.setToolTip(f"Скрыть оверлей ({self.opts.hotkey} / Esc)")
         close_btn.clicked.connect(self.hide)
         tb.addWidget(close_btn)
         pl.addWidget(self.topbar)
@@ -153,7 +162,7 @@ class OverlayWindow(QWidget):
         content = QWidget()
         content.setObjectName("content")
         cl = QVBoxLayout(content)
-        cl.setContentsMargins(0, 0, 0, 0)
+        cl.setContentsMargins(14, 12, 14, 14)
         cl.addWidget(self.stack)
         pl.addWidget(content, 1)
 
@@ -201,6 +210,11 @@ class OverlayWindow(QWidget):
         self.setFocus()
 
     def toggle(self):
+        now = time.monotonic()
+        if now - self._last_toggle < 0.35:
+            # Глобальный и локальный хоткеи могут прийти одновременно.
+            return
+        self._last_toggle = now
         if self.isVisible():
             self.hide()
         else:
