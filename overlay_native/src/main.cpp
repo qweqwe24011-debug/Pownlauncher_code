@@ -268,9 +268,9 @@ static void ensure_imgui(void* ctx, int height) {
         io2.DeltaTime = 1.0f / 60.0f;
         ImGui_ImplOpenGL3_NewFrame();
         ImGui::NewFrame();
-        // Прогреваем весь интерфейс: к первому реальному кадру все глифы
+        // Прогреваем все вкладки: к первому реальному кадру все глифы
         // уже растеризованы и текстура шрифта загружена.
-        DrawOverlayUI();
+        OverlayUI_Warmup();
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
         io2.DisplaySize = saved;

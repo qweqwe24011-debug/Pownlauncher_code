@@ -27,6 +27,9 @@ void DrawOverlayUI();
 // Настройка стиля ImGui (вызывается при инициализации).
 void OverlayUI_SetupStyle();
 
+// Прогрев всех вкладок (растеризация глифов до первого кадра).
+void OverlayUI_Warmup();
+
 // Активна ли вкладка браузера (нужно для маршрутизации ввода в CEF).
 bool OverlayUI_BrowserActive();
 

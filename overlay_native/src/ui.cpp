@@ -317,11 +317,12 @@ static void DrawAlarm() {
 static char g_addr[512] = "";
 static bool g_addr_ready = false;
 static bool g_cef_init_tried = false;
+static bool g_warming = false;
 
 bool OverlayUI_BrowserActive() { return g_tab == 0; }
 
 static void DrawBrowser() {
-    if (!g_cef_init_tried) {
+    if (!g_warming && !g_cef_init_tried) {
         g_cef_init_tried = true;
         std::string data_dir = ".";
         size_t slash = overlay().state_path.find_last_of('/');
@@ -506,6 +507,18 @@ void OverlayUI_SetupStyle() {
     c[ImGuiCol_ScrollbarGrab] = ImVec4(1.00f, 1.00f, 1.00f, 0.20f);
     c[ImGuiCol_ScrollbarGrabHovered] = ImVec4(1.00f, 1.00f, 1.00f, 0.30f);
     c[ImGuiCol_ScrollbarGrabActive] = ImVec4(1.00f, 1.00f, 1.00f, 0.40f);
+}
+
+void OverlayUI_Warmup() {
+    // Прогреть все вкладки: к первому кадру все нужные глифы уже в атласе.
+    int saved = g_tab;
+    g_warming = true;
+    for (int i = 0; i < IM_ARRAYSIZE(kTabs); ++i) {
+        g_tab = i;
+        DrawOverlayUI();
+    }
+    g_warming = false;
+    g_tab = saved;
 }
 
 void DrawOverlayUI() {
