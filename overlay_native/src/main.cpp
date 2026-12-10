@@ -19,7 +19,9 @@
 
 #include "imgui.h"
 #include "imgui_impl_opengl3.h"
+#include "browser.h"
 #include "overlay.h"
+#include "font_regular.h"
 
 static int (*real_XNextEvent)(Display*, XEvent*) = nullptr;
 static void (*real_glXSwapBuffers)(Display*, GLXDrawable) = nullptr;
@@ -155,7 +157,15 @@ static void ensure_imgui(void* ctx, int height) {
         // роняет драйвер NVIDIA при отрисовке внутри игры.
         float scale = height > 0
             ? std::fmax(1.0f, std::fmin(2.5f, height / 720.0f)) : 1.0f;
+        ImFontConfig fcfg;
+        fcfg.FontDataOwnedByAtlas = false;
+        fcfg.OversampleH = 2;
+        fcfg.OversampleV = 1;
+        static const ImWchar ranges[] = {0x0020, 0x00FF, 0x0400, 0x045F, 0};
+        io.Fonts->AddFontFromMemoryTTF((void*)kFontRegular, (int)kFontRegularLen,
+                                       13.0f * scale, &fcfg, ranges);
         ImGui::GetStyle().FontSizeBase = 13.0f * scale;
+        OverlayUI_SetupStyle();
         g_imgui_ctx = true;
     }
     if (ctx != g_gl_ctx) {
@@ -237,6 +247,7 @@ extern "C" void glXSwapBuffers(Display* dpy, GLXDrawable drawable) {
         io.DeltaTime = last_frame ? (float)(now - last_frame) : 1.0f / 60.0f;
         last_frame = now;
 
+        Browser_Tick();
         ImGui_ImplOpenGL3_NewFrame();
         ImGui::NewFrame();
         DrawOverlayUI();
@@ -276,6 +287,10 @@ __attribute__((constructor)) static void overlay_ctor() {
     const char* start_open = std::getenv("POWN_OVERLAY_START_OPEN");
     if (start_open && *start_open && std::strcmp(start_open, "0"))
         g_overlay.open = true;
+    if (const char* st = std::getenv("POWN_OVERLAY_STATE"))
+        g_overlay.state_path = st;
+    if (const char* cd = std::getenv("POWN_CEF_DIR"))
+        g_overlay.cef_dir = cd;
     OverlayUI_Load();
     if (std::getenv("POWN_OVERLAY_DEBUG"))
         std::fprintf(stderr, "[pownoverlay] loaded pid=%d open=%d\n",

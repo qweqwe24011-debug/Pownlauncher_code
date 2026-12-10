@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 
 #include "imgui.h"
+#include "browser.h"
 #include "overlay.h"
 
 static int g_tab = 0;
@@ -204,7 +205,7 @@ static void DrawTodo() {
         else
             ImGui::TextUnformatted(g_todos[i].text);
         ImGui::SameLine();
-        if (ImGui::SmallButton("✕")) remove = i;
+        if (ImGui::SmallButton("x")) remove = i;
         ImGui::PopID();
     }
     if (remove >= 0) {
@@ -227,14 +228,14 @@ static void DrawTimer() {
     ImGui::SetNextItemWidth(100);
     ImGui::InputInt("Минуты", &g_timer_min);
     if (g_timer_min < 0) g_timer_min = 0;
-    if (ImGui::Button("▶ Старт")) {
+    if (ImGui::Button("Старт")) {
         if (g_timer_left <= 0) g_timer_left = (float)g_timer_min * 60.0f;
         g_timer_running = true;
     }
     ImGui::SameLine();
-    if (ImGui::Button("⏸ Пауза")) g_timer_running = false;
+    if (ImGui::Button("Пауза")) g_timer_running = false;
     ImGui::SameLine();
-    if (ImGui::Button("⟲ Сброс")) { g_timer_running = false; g_timer_left = 0; }
+    if (ImGui::Button("Сброс")) { g_timer_running = false; g_timer_left = 0; }
 
     if (g_timer_running) {
         g_timer_left -= ImGui::GetIO().DeltaTime;
@@ -304,7 +305,7 @@ static void DrawAlarm() {
             g_alarm_fired = true;
             bell();
         }
-        ImGui::TextColored(ImVec4(1, 0.85f, 0.2f, 1), "⏰ Пора!");
+        ImGui::TextColored(ImVec4(1, 0.85f, 0.2f, 1), "Пора!");
     } else {
         g_alarm_fired = false;
     }
@@ -313,14 +314,80 @@ static void DrawAlarm() {
 
 // ------------------------------------------------------------- браузер (CEF)
 
+static char g_addr[512] = "";
+static bool g_addr_ready = false;
+static bool g_cef_init_tried = false;
+
+bool OverlayUI_BrowserActive() { return g_tab == 0; }
+
 static void DrawBrowser() {
-    ImGui::TextWrapped("Браузер на CEF будет здесь.");
-    ImGui::TextDisabled("Пока вкладка-заглушка: CEF подключается отдельным шагом.");
+    if (!g_cef_init_tried) {
+        g_cef_init_tried = true;
+        std::string data_dir = ".";
+        size_t slash = overlay().state_path.find_last_of('/');
+        if (slash != std::string::npos)
+            data_dir = overlay().state_path.substr(0, slash);
+        Browser_EnsureInit(overlay().cef_dir.c_str(), data_dir.c_str());
+    }
+    if (std::getenv("POWN_OVERLAY_DEBUG")) {
+        static bool logged = false;
+        unsigned int t = 0; int tw = 0, th = 0;
+        bool has = Browser_GetTexture(&t, &tw, &th);
+        if (!logged) {
+            logged = true;
+            std::fprintf(stderr, "[pownoverlay] drawbrowser ready=%d tex=%d %dx%d\n",
+                         (int)Browser_IsReady(), (int)has, tw, th);
+        }
+    }
+    if (!Browser_IsReady()) {
+        ImGui::TextWrapped("Браузер (CEF) не подключён.");
+        ImGui::TextDisabled("Нужна сборка с CEF и переменная POWN_CEF_DIR.");
+        return;
+    }
+
+    if (ImGui::Button("Назад")) Browser_Back();
+    ImGui::SameLine();
+    if (ImGui::Button("Вперёд")) Browser_Forward();
+    ImGui::SameLine();
+    if (ImGui::Button("Обновить")) Browser_Reload();
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(-1.0f);
+    bool addr_entered = ImGui::InputText("##addr", g_addr, sizeof(g_addr),
+                                        ImGuiInputTextFlags_EnterReturnsTrue);
+    bool addr_active = ImGui::IsItemActive();
+    if (!g_addr_ready) {
+        std::snprintf(g_addr, sizeof(g_addr), "%s", Browser_Url());
+        g_addr_ready = true;
+    }
+    if (addr_entered) Browser_Navigate(g_addr);
+
+    ImVec2 avail = ImGui::GetContentRegionAvail();
+    int vw = (int)avail.x;
+    int vh = (int)avail.y;
+    if (vw < 64 || vh < 64) return;
+    ImVec2 pos = ImGui::GetCursorScreenPos();
+    Browser_SetViewRect((int)pos.x, (int)pos.y, vw, vh);
+    Browser_Resize(vw, vh);
+    unsigned int tex = 0;
+    int tw = 0, th = 0;
+    if (Browser_GetTexture(&tex, &tw, &th)) {
+        ImGui::Image((ImTextureID)tex, avail);
+    } else {
+        ImGui::Dummy(avail);
+        ImGui::GetWindowDrawList()->AddText(
+            ImVec2(pos.x + avail.x / 2 - 30, pos.y + avail.y / 2),
+            IM_COL32(160, 160, 160, 255), "Загрузка...");
+    }
+    if (!addr_active) {
+        const char* u = Browser_Url();
+        if (u && *u) std::snprintf(g_addr, sizeof(g_addr), "%s", u);
+    }
 }
 
 // ------------------------------------------------------------ состояние
 
 static std::string state_path() {
+    if (!overlay().state_path.empty()) return overlay().state_path;
     const char* home = std::getenv("HOME");
     if (!home) return "";
     return std::string(home) + "/.local/share/pownlauncher/overlay_native.txt";
@@ -392,6 +459,55 @@ void OverlayUI_Load() {
 
 // ------------------------------------------------------------------- отрисовка
 
+void OverlayUI_SetupStyle() {
+    ImGuiStyle& s = ImGui::GetStyle();
+    s.WindowRounding = 16.0f;
+    s.ChildRounding = 12.0f;
+    s.FrameRounding = 8.0f;
+    s.PopupRounding = 10.0f;
+    s.ScrollbarRounding = 8.0f;
+    s.GrabRounding = 8.0f;
+    s.TabRounding = 8.0f;
+    s.WindowPadding = ImVec2(18.0f, 16.0f);
+    s.FramePadding = ImVec2(12.0f, 8.0f);
+    s.ItemSpacing = ImVec2(10.0f, 9.0f);
+    s.ItemInnerSpacing = ImVec2(8.0f, 6.0f);
+    s.ScrollbarSize = 12.0f;
+    s.WindowBorderSize = 0.0f;
+    s.ChildBorderSize = 1.0f;
+    s.FrameBorderSize = 0.0f;
+
+    ImVec4* c = s.Colors;
+    c[ImGuiCol_Text] = ImVec4(0.92f, 0.91f, 0.87f, 1.00f);
+    c[ImGuiCol_TextDisabled] = ImVec4(0.48f, 0.48f, 0.46f, 1.00f);
+    c[ImGuiCol_WindowBg] = ImVec4(0.06f, 0.065f, 0.08f, 0.94f);
+    c[ImGuiCol_ChildBg] = ImVec4(0.00f, 0.00f, 0.00f, 0.18f);
+    c[ImGuiCol_PopupBg] = ImVec4(0.08f, 0.085f, 0.10f, 0.98f);
+    c[ImGuiCol_Border] = ImVec4(1.00f, 1.00f, 1.00f, 0.08f);
+    c[ImGuiCol_FrameBg] = ImVec4(1.00f, 1.00f, 1.00f, 0.06f);
+    c[ImGuiCol_FrameBgHovered] = ImVec4(1.00f, 1.00f, 1.00f, 0.10f);
+    c[ImGuiCol_FrameBgActive] = ImVec4(1.00f, 1.00f, 1.00f, 0.14f);
+    c[ImGuiCol_TitleBg] = ImVec4(0.06f, 0.065f, 0.08f, 1.00f);
+    c[ImGuiCol_TitleBgActive] = ImVec4(0.06f, 0.065f, 0.08f, 1.00f);
+    c[ImGuiCol_Button] = ImVec4(1.00f, 1.00f, 1.00f, 0.08f);
+    c[ImGuiCol_ButtonHovered] = ImVec4(1.00f, 1.00f, 1.00f, 0.16f);
+    c[ImGuiCol_ButtonActive] = ImVec4(0.45f, 0.56f, 0.14f, 1.00f);
+    c[ImGuiCol_Header] = ImVec4(0.45f, 0.56f, 0.14f, 0.55f);
+    c[ImGuiCol_HeaderHovered] = ImVec4(0.45f, 0.56f, 0.14f, 0.70f);
+    c[ImGuiCol_HeaderActive] = ImVec4(0.45f, 0.56f, 0.14f, 1.00f);
+    c[ImGuiCol_Separator] = ImVec4(1.00f, 1.00f, 1.00f, 0.10f);
+    c[ImGuiCol_CheckMark] = ImVec4(0.65f, 0.80f, 0.22f, 1.00f);
+    c[ImGuiCol_SliderGrab] = ImVec4(0.55f, 0.70f, 0.18f, 1.00f);
+    c[ImGuiCol_SliderGrabActive] = ImVec4(0.65f, 0.80f, 0.22f, 1.00f);
+    c[ImGuiCol_Tab] = ImVec4(1.00f, 1.00f, 1.00f, 0.07f);
+    c[ImGuiCol_TabHovered] = ImVec4(1.00f, 1.00f, 1.00f, 0.15f);
+    c[ImGuiCol_TabSelected] = ImVec4(0.45f, 0.56f, 0.14f, 1.00f);
+    c[ImGuiCol_ScrollbarBg] = ImVec4(0.00f, 0.00f, 0.00f, 0.20f);
+    c[ImGuiCol_ScrollbarGrab] = ImVec4(1.00f, 1.00f, 1.00f, 0.20f);
+    c[ImGuiCol_ScrollbarGrabHovered] = ImVec4(1.00f, 1.00f, 1.00f, 0.30f);
+    c[ImGuiCol_ScrollbarGrabActive] = ImVec4(1.00f, 1.00f, 1.00f, 0.40f);
+}
+
 void DrawOverlayUI() {
     OverlayState& o = overlay();
     ImGuiIO& io = ImGui::GetIO();
@@ -412,18 +528,24 @@ void DrawOverlayUI() {
                  ImGuiWindowFlags_NoSavedSettings |
                  ImGuiWindowFlags_NoBringToFrontOnFocus);
 
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 12.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(14, 8));
+    ImGui::TextColored(ImVec4(0.55f, 0.72f, 0.18f, 1.0f), "Pownlauncher");
+    ImGui::SameLine(0, 20);
     for (int i = 0; i < IM_ARRAYSIZE(kTabs); ++i) {
         if (i) ImGui::SameLine(0, 6);
         bool active = g_tab == i;
-        if (active) ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(114, 143, 36, 255));
+        if (active)
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.45f, 0.56f, 0.14f, 1.0f));
         if (ImGui::Button(kTabs[i])) g_tab = i;
         if (active) ImGui::PopStyleColor();
     }
     ImGui::SameLine();
     ImGui::TextDisabled("Ctrl+Shift+O / Esc");
-    ImGui::PopStyleVar();
+    ImGui::PopStyleVar(2);
+    ImGui::Spacing();
     ImGui::Separator();
+    ImGui::Spacing();
 
     ImGui::BeginChild("##content");
     switch (g_tab) {

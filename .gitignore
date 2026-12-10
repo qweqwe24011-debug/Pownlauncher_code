@@ -24,6 +24,8 @@ overlay_state.json
 overlay_browser/
 overlay.log*
 overlay_native/*.so
+overlay_native/powncef_helper
+overlay_native/src/font_regular.h
 custom/
 backups/
 java/

@@ -3,6 +3,8 @@
 
 #include <X11/Xlib.h>
 
+#include <string>
+
 struct OverlayState {
     bool open = false;
     Display* display = nullptr;
@@ -10,6 +12,8 @@ struct OverlayState {
     int width = 0;
     int height = 0;
     float opacity = 0.5f;
+    std::string state_path;   // где хранить настройки виджетов
+    std::string cef_dir;      // дистрибутив CEF (Release/ + Resources/)
 };
 
 OverlayState& overlay();
@@ -19,6 +23,12 @@ bool overlay_handle_xevent(Display* dpy, XEvent& ev);
 
 // Интерфейс (вызывается между ImGui::NewFrame и ImGui::Render).
 void DrawOverlayUI();
+
+// Настройка стиля ImGui (вызывается при инициализации).
+void OverlayUI_SetupStyle();
+
+// Активна ли вкладка браузера (нужно для маршрутизации ввода в CEF).
+bool OverlayUI_BrowserActive();
 
 // Сохранение/загрузка состояния виджетов (todo, заметки, таймер, будильник).
 void OverlayUI_Load();

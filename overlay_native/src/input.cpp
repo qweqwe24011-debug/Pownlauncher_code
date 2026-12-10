@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include "imgui.h"
+#include "browser.h"
 #include "overlay.h"
 
 static XIM g_xim = nullptr;
@@ -117,11 +118,15 @@ bool overlay_handle_xevent(Display* dpy, XEvent& ev) {
             ImGuiKey k = key_from_keysym(XLookupKeysym(&ev.xkey, 0));
             if (k != ImGuiKey_None) io.AddKeyEvent(k, true);
             feed_text(dpy, ev.xkey);
+            if (OverlayUI_BrowserActive() && !io.WantTextInput)
+                Browser_HandleXEvent(ev);
             return true;
         }
         case KeyRelease: {
             ImGuiKey k = key_from_keysym(XLookupKeysym(&ev.xkey, 0));
             if (k != ImGuiKey_None) io.AddKeyEvent(k, false);
+            if (OverlayUI_BrowserActive() && !io.WantTextInput)
+                Browser_HandleXEvent(ev);
             return true;
         }
         case ButtonPress:
@@ -136,10 +141,14 @@ bool overlay_handle_xevent(Display* dpy, XEvent& ev) {
                 default: break;
             }
             io.AddMousePosEvent((float)ev.xbutton.x, (float)ev.xbutton.y);
+            if (OverlayUI_BrowserActive())
+                Browser_HandleXEvent(ev);
             return true;
         }
         case MotionNotify:
             io.AddMousePosEvent((float)ev.xmotion.x, (float)ev.xmotion.y);
+            if (OverlayUI_BrowserActive())
+                Browser_HandleXEvent(ev);
             return true;
         default:
             return false;

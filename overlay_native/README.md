@@ -55,4 +55,20 @@ POWN_OVERLAY_START_OPEN=1 LD_PRELOAD=$PWD/libpownoverlay.so ./glx_test
 ## Ограничения
 
 - Linux/X11 (XWayland тоже подходит); Windows-версия с инъекцией DLL — отдельно.
-- Браузер: вкладка пока заглушка, CEF подключается отдельным шагом.
+- Браузер: вкладка «Браузер» показывает настоящий Chromium через CEF,
+  если библиотека собрана с `WITH_CEF=1` (см. ниже), иначе заглушку.
+
+## Браузер (CEF, экспериментально)
+
+CEF не входит в репозиторий (`libcef.so` ~1.4 ГБ). Скачайте дистрибутив
+с https://cef-builds.spotifycdn.com/index.html и соберите:
+
+```bash
+make SYSROOT=... WITH_CEF=1 CEF_DIR=/path/to/cef_binary_..._linux64_minimal
+```
+
+Запуск: `POWN_CEF_DIR=/path/to/cef_binary_... LD_PRELOAD=.../libpownoverlay.so ...`
+В `$CEF_DIR` нужны `powncef_helper`, а рядом с `libcef.so` — `icudtl.dat` и `.pak`.
+
+Статус: CEF инициализируется и рендерит кадры страницы, но интеграция в
+оверлее ещё нестабильна (в работе). Сборка без `WITH_CEF` полностью рабочая.
