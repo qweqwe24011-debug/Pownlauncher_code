@@ -74,7 +74,11 @@ static void feed_text(Display* dpy, XKeyEvent& ke) {
                           XNFocusWindow, ke.window,
                           nullptr);
     }
-    if (!g_xic) return;
+    if (!g_xic) {
+        if (std::getenv("POWN_OVERLAY_DEBUG"))
+            std::fprintf(stderr, "[pownoverlay] XIC create failed (xim=%p)\n", (void*)g_xim);
+        return;
+    }
     char buf[64];
     KeySym ks = 0;
     int st = 0;
@@ -90,7 +94,8 @@ static void feed_text(Display* dpy, XKeyEvent& ke) {
         if (std::getenv("POWN_OVERLAY_DEBUG"))
             std::fprintf(stderr, "[pownoverlay] text: %s\n", buf);
     } else if (std::getenv("POWN_OVERLAY_DEBUG")) {
-        std::fprintf(stderr, "[pownoverlay] no text (n=%d st=%d)\n", n, (int)st);
+        std::fprintf(stderr, "[pownoverlay] no text (n=%d st=%d ks=0x%lx)\n",
+                     n, (int)st, (unsigned long)ks);
     }
 }
 

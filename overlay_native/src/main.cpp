@@ -240,7 +240,7 @@ static void ensure_imgui(void* ctx, int height) {
         // Крупнее шрифт через базовый размер: FontGlobalScale у ImGui 1.93
         // роняет драйвер NVIDIA при отрисовке внутри игры.
         float scale = height > 0
-            ? std::fmax(1.0f, std::fmin(2.5f, height / 600.0f)) : 1.0f;
+            ? std::fmax(1.0f, std::fmin(2.5f, height / 480.0f)) : 1.0f;
         if (const char* fs = std::getenv("POWN_OVERLAY_FONT_SCALE"))
             scale = (float)std::atof(fs);
         ImFontConfig fcfg;

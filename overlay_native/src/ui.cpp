@@ -641,6 +641,7 @@ void DrawOverlayUI() {
     if (content_w < 320.0f) content_w = avail_w;
     ImGui::Indent((avail_w - content_w) * 0.5f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 18));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(0, 0, 0, 0));
     ImGui::BeginChild("##content", ImVec2(content_w, 0));
     switch (g_tab) {
         case 0: DrawBrowser(); break;
@@ -654,6 +655,7 @@ void DrawOverlayUI() {
         default: break;
     }
     ImGui::EndChild();
+    ImGui::PopStyleColor();
     ImGui::PopStyleVar();
     ImGui::Unindent((avail_w - content_w) * 0.5f);
 
