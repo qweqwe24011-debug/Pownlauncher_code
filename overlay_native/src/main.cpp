@@ -193,23 +193,36 @@ static void ensure_imgui(void* ctx, int height) {
 
 
 extern "C" void glXSwapBuffers(Display* dpy, GLXDrawable drawable) {
-    if (!real_glXSwapBuffers)
+    if (!real_glXSwapBuffers) {
         real_glXSwapBuffers =
             (decltype(real_glXSwapBuffers))dlsym(RTLD_NEXT, "glXSwapBuffers");
+        // libGL может быть ещё не загружен (glfwCreateWindow зовёт swap
+        // до готовности контекста) - тогда ничего не делаем.
+        if (!real_glXSwapBuffers) return;
+    }
 
     static long swaps = 0;
     static long rendered = 0;
     ++swaps;
 
+    // Контекст, текущий в этом потоке: надёжнее, чем glfwGetCurrentContext
+    // (в ранних вызовах GLFW его ещё нет).
+    GLXContext glctx = glXGetCurrentContext();
+    if (!glctx) {
+        real_glXSwapBuffers(dpy, drawable);
+        return;
+    }
+
     // Настоящее X11-окно игры (drawable в glXSwapBuffers может быть GLXWindow).
     Display* real_dpy = (Display*)glfwGetX11Display();
-    void* ctx = glfwGetCurrentContext();
-    Window game_win = ctx ? (Window)glfwGetX11Window(ctx) : 0;
+    if (!real_dpy) real_dpy = dpy;
+    void* glfw_ctx = glfwGetCurrentContext();
+    Window game_win = glfw_ctx ? (Window)glfwGetX11Window(glfw_ctx) : 0;
 
     XWindowAttributes wa;
     std::memset(&wa, 0, sizeof(wa));
     int wa_ok = 0;
-    if (real_dpy && game_win) wa_ok = XGetWindowAttributes(real_dpy, game_win, &wa);
+    if (game_win) wa_ok = XGetWindowAttributes(real_dpy, game_win, &wa);
     if (!wa_ok) {
         unsigned int dw = 0, dh = 0;
         glXQueryDrawable(dpy, drawable, GLX_WIDTH, &dw);
@@ -220,13 +233,8 @@ extern "C" void glXSwapBuffers(Display* dpy, GLXDrawable drawable) {
             wa_ok = 1;
         }
     }
-    if (!real_dpy) real_dpy = dpy;
-    if (!ctx && !g_glfw_handle && swaps > 5) ctx = (void*)dpy;  // не-GLFW тест
 
-    // Первый swap бывает в служебном контексте GLFW: инициализируем ImGui,
-    // только когда у контекста уже есть настоящее окно (или чуть позже).
-    if (ctx && (game_win || swaps > 5))
-        ensure_imgui(ctx, wa_ok ? wa.height : 0);
+    ensure_imgui((void*)glctx, wa_ok ? wa.height : 0);
 
     if (std::getenv("POWN_OVERLAY_DEBUG") && (swaps == 1 || swaps % 60 == 0))
         std::fprintf(stderr,
@@ -259,8 +267,10 @@ extern "C" void glXSwapBuffers(Display* dpy, GLXDrawable drawable) {
 }
 
 extern "C" int XNextEvent(Display* dpy, XEvent* ev) {
-    if (!real_XNextEvent)
+    if (!real_XNextEvent) {
         real_XNextEvent = (decltype(real_XNextEvent))dlsym(RTLD_NEXT, "XNextEvent");
+        if (!real_XNextEvent) return 0;
+    }
     if (std::getenv("POWN_OVERLAY_DEBUG") && XPending(dpy) == 0)
         std::fprintf(stderr, "[pownoverlay] XNextEvent without pending (open=%d)\n",
                      (int)g_overlay.open);
