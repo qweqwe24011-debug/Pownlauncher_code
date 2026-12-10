@@ -57,6 +57,33 @@ static T glfw_sym(const char* name) {
 static OverlayState g_overlay;
 static void* g_gl_ctx = nullptr;
 
+static void* real_sym_global(const char* lib, const char* name);
+
+// Прямые вызовы GLX-функций в Java-процессе не резолвятся
+// (LWJGL грузит libGL локально), поэтому ищем их через dlsym.
+static GLXContext (*p_glXGetCurrentContext)() = nullptr;
+static void (*p_glXQueryDrawable)(Display*, GLXDrawable, int, unsigned int*) = nullptr;
+
+static GLXContext glx_current_context() {
+    if (!p_glXGetCurrentContext)
+        p_glXGetCurrentContext = (GLXContext (*)())
+            real_sym_global("libGL.so.1", "glXGetCurrentContext");
+    return p_glXGetCurrentContext ? p_glXGetCurrentContext() : nullptr;
+}
+
+static void glx_query_size(Display* dpy, GLXDrawable d, int* w, int* h) {
+    if (!p_glXQueryDrawable)
+        p_glXQueryDrawable = (decltype(p_glXQueryDrawable))
+            real_sym_global("libGL.so.1", "glXQueryDrawable");
+    unsigned int dw = 0, dh = 0;
+    if (p_glXQueryDrawable) {
+        p_glXQueryDrawable(dpy, d, GLX_WIDTH, &dw);
+        p_glXQueryDrawable(dpy, d, GLX_HEIGHT, &dh);
+    }
+    *w = (int)dw;
+    *h = (int)dh;
+}
+
 extern "C" unsigned long glfwGetX11Window(void* win);
 extern "C" void* glfwGetX11Display();
 
@@ -66,19 +93,20 @@ static void render_frame(Display* dpy, Window win, int width, int height);
 extern "C" void glfwSwapBuffers(void* win) {
     if (!real_glfwSwapBuffers) return;
     static int n = 0;
-    if (std::getenv("POWN_OVERLAY_DEBUG") && (n++ % 300) == 0)
-        std::fprintf(stderr, "[pownoverlay] glfwSwapBuffers %d\n", n);
-    if (g_overlay.open && g_gl_ctx && win && glXGetCurrentContext()) {
-        Display* dpy = (Display*)glfwGetX11Display();
-        Window w = (Window)glfwGetX11Window(win);
+    ++n;
+    bool dbg = std::getenv("POWN_OVERLAY_DEBUG") && (n == 1 || n % 300 == 0);
+    GLXContext glctx = glx_current_context();
+    Display* dpy = dbg || g_overlay.open ? (Display*)glfwGetX11Display() : nullptr;
+    Window w = win ? (Window)glfwGetX11Window(win) : 0;
+    if (dbg)
+        std::fprintf(stderr,
+                     "[pownoverlay] gswap pid=%d n=%d open=%d imgui=%d glctx=%p win=%p dpy=%p\n",
+                     (int)getpid(), n, (int)g_overlay.open, (int)(g_gl_ctx != nullptr),
+                     (void*)glctx, (void*)w, (void*)dpy);
+    if (g_overlay.open && g_gl_ctx && win && glctx && dpy && w) {
         XWindowAttributes wa;
-        if (dpy && w && XGetWindowAttributes(dpy, w, &wa)) {
-            GLXContext glctx = glXGetCurrentContext();
-            if (glctx) {
-                ensure_imgui((void*)glctx, wa.height);
-                render_frame(dpy, w, wa.width, wa.height);
-            }
-        }
+        if (XGetWindowAttributes(dpy, w, &wa))
+            render_frame(dpy, w, wa.width, wa.height);
     }
     real_glfwSwapBuffers(win);
 }
@@ -150,7 +178,28 @@ static void* real_sym_global(const char* lib, const char* name) {
     return g_real_dlsym ? g_real_dlsym(h, name) : nullptr;
 }
 
-OverlayState& overlay() { return g_overlay; }
+OverlayState& overlay() {
+    // Ленивая инициализация: OverlayState содержит std::string, поэтому его
+    // конструктор выполняется уже после __attribute__((constructor)) и
+    // обнулил бы флаги. Здесь всё уже сконструировано.
+    static bool inited = false;
+    if (!inited) {
+        inited = true;
+        if (const char* op = std::getenv("POWN_OVERLAY_OPACITY"))
+            g_overlay.opacity = (float)std::atof(op);
+        const char* start = std::getenv("POWN_OVERLAY_START_OPEN");
+        if (start && *start && std::strcmp(start, "0")) g_overlay.open = true;
+        if (const char* st = std::getenv("POWN_OVERLAY_STATE"))
+            g_overlay.state_path = st;
+        if (const char* cd = std::getenv("POWN_CEF_DIR"))
+            g_overlay.cef_dir = cd;
+        OverlayUI_Load();
+        if (std::getenv("POWN_OVERLAY_DEBUG"))
+            std::fprintf(stderr, "[pownoverlay] init pid=%d open=%d\n",
+                         (int)getpid(), (int)g_overlay.open);
+    }
+    return g_overlay;
+}
 
 static bool g_imgui_ctx = false;
 static const char* g_glsl_version = "#version 150";
@@ -247,7 +296,7 @@ extern "C" void glXSwapBuffers(Display* dpy, GLXDrawable drawable) {
 
     // Контекст, текущий в этом потоке: надёжнее, чем glfwGetCurrentContext
     // (в ранних вызовах GLFW его ещё нет).
-    GLXContext glctx = glXGetCurrentContext();
+    GLXContext glctx = glx_current_context();
     if (!glctx) {
         real_glXSwapBuffers(dpy, drawable);
         return;
@@ -264,12 +313,11 @@ extern "C" void glXSwapBuffers(Display* dpy, GLXDrawable drawable) {
     int wa_ok = 0;
     if (game_win) wa_ok = XGetWindowAttributes(real_dpy, game_win, &wa);
     if (!wa_ok) {
-        unsigned int dw = 0, dh = 0;
-        glXQueryDrawable(dpy, drawable, GLX_WIDTH, &dw);
-        glXQueryDrawable(dpy, drawable, GLX_HEIGHT, &dh);
+        int dw = 0, dh = 0;
+        glx_query_size(dpy, drawable, &dw, &dh);
         if (dw && dh) {
-            wa.width = (int)dw;
-            wa.height = (int)dh;
+            wa.width = dw;
+            wa.height = dh;
             wa_ok = 1;
         }
     }
@@ -278,8 +326,8 @@ extern "C" void glXSwapBuffers(Display* dpy, GLXDrawable drawable) {
 
     if (std::getenv("POWN_OVERLAY_DEBUG") && (swaps == 1 || swaps % 60 == 0))
         std::fprintf(stderr,
-                     "[pownoverlay] swap %ld open=%d wa=%d %dx%d win=%lu\n",
-                     swaps, (int)g_overlay.open, wa_ok,
+                     "[pownoverlay] swap pid=%d %ld open=%d wa=%d %dx%d win=%lu\n",
+                     (int)getpid(), swaps, (int)g_overlay.open, wa_ok,
                      wa_ok ? wa.width : 0, wa_ok ? wa.height : 0, game_win);
 
     if (g_gl_ctx && g_overlay.open && wa_ok) {
@@ -349,18 +397,3 @@ extern "C" int XNextEvent(Display* dpy, XEvent* ev) {
     return rc;
 }
 
-__attribute__((constructor)) static void overlay_ctor() {
-    if (const char* op = std::getenv("POWN_OVERLAY_OPACITY"))
-        g_overlay.opacity = (float)std::atof(op);
-    const char* start_open = std::getenv("POWN_OVERLAY_START_OPEN");
-    if (start_open && *start_open && std::strcmp(start_open, "0"))
-        g_overlay.open = true;
-    if (const char* st = std::getenv("POWN_OVERLAY_STATE"))
-        g_overlay.state_path = st;
-    if (const char* cd = std::getenv("POWN_CEF_DIR"))
-        g_overlay.cef_dir = cd;
-    OverlayUI_Load();
-    if (std::getenv("POWN_OVERLAY_DEBUG"))
-        std::fprintf(stderr, "[pownoverlay] loaded pid=%d open=%d\n",
-                     (int)getpid(), (int)g_overlay.open);
-}

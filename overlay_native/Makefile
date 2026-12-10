@@ -29,6 +29,9 @@ CXXFLAGS = -std=c++17 -O2 -fPIC -Wall -Wextra -Wno-unused-parameter \
            -I$(IMGUI_DIR) -I$(IMGUI_DIR)/backends -Isrc
 LDFLAGS = -shared -lX11 -ldl
 
+CXXFLAGS += $(EXTRA_CXXFLAGS)
+LDFLAGS += $(EXTRA_LDFLAGS)
+
 ifneq ($(SYSROOT),)
 CXXFLAGS += -I$(SYSROOT)/usr/include
 LDFLAGS := -L$(SYSROOT)/usr/lib/x86_64-linux-gnu $(LDFLAGS)
