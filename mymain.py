@@ -2119,9 +2119,13 @@ def _start_overlay(game_pid: int):
     kwargs = {}
     if os.name == "nt":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    # LD_PRELOAD (нативный оверлей) не должен попадать в Qt-оверлей:
+    # он перехватывает GL и ломает отрисовку QtWebEngine.
+    env = dict(os.environ)
+    env.pop("LD_PRELOAD", None)
     try:
         popen = subprocess.Popen(cmd, cwd=os.path.dirname(clodmain.LOG_PATH) or None,
-                                 **kwargs)
+                                 env=env, **kwargs)
     except Exception as e:
         msg = f"Оверлей не запустился: {_short(str(e), 60)}"
         win.after(0, lambda m=msg: bottom_status.configure(text=m, text_color=WARNING))

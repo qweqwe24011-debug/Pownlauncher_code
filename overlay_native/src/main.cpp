@@ -54,11 +54,33 @@ static T glfw_sym(const char* name) {
     return (T)g_real_dlsym(g_glfw_handle, name);
 }
 
+static OverlayState g_overlay;
+static void* g_gl_ctx = nullptr;
+
+extern "C" unsigned long glfwGetX11Window(void* win);
+extern "C" void* glfwGetX11Display();
+
+static void ensure_imgui(void* ctx, int height);
+static void render_frame(Display* dpy, Window win, int width, int height);
+
 extern "C" void glfwSwapBuffers(void* win) {
+    if (!real_glfwSwapBuffers) return;
     static int n = 0;
     if (std::getenv("POWN_OVERLAY_DEBUG") && (n++ % 300) == 0)
         std::fprintf(stderr, "[pownoverlay] glfwSwapBuffers %d\n", n);
-    if (real_glfwSwapBuffers) real_glfwSwapBuffers(win);
+    if (g_overlay.open && g_gl_ctx && win && glXGetCurrentContext()) {
+        Display* dpy = (Display*)glfwGetX11Display();
+        Window w = (Window)glfwGetX11Window(win);
+        XWindowAttributes wa;
+        if (dpy && w && XGetWindowAttributes(dpy, w, &wa)) {
+            GLXContext glctx = glXGetCurrentContext();
+            if (glctx) {
+                ensure_imgui((void*)glctx, wa.height);
+                render_frame(dpy, w, wa.width, wa.height);
+            }
+        }
+    }
+    real_glfwSwapBuffers(win);
 }
 
 extern "C" void* glfwGetCurrentContext() {
@@ -90,8 +112,17 @@ extern "C" void* dlsym(void* handle, const char* name) {
     void* result = g_real_dlsym ? g_real_dlsym(handle, name) : nullptr;
     if (name && handle != RTLD_NEXT && handle != RTLD_DEFAULT) {
         if (!std::strncmp(name, "glfw", 4) && !g_glfw_handle) g_glfw_handle = handle;
-        if (!std::strcmp(name, "glXSwapBuffers")) return (void*)&glXSwapBuffers;
-        if (!std::strcmp(name, "XNextEvent")) return (void*)&XNextEvent;
+        if (!std::strcmp(name, "glXSwapBuffers")) {
+            if (result) real_glXSwapBuffers = (decltype(real_glXSwapBuffers))result;
+            if (std::getenv("POWN_OVERLAY_DEBUG"))
+                std::fprintf(stderr, "[pownoverlay] dlsym glXSwapBuffers handle=%p real=%p\n",
+                             handle, result);
+            return (void*)&glXSwapBuffers;
+        }
+        if (!std::strcmp(name, "XNextEvent")) {
+            if (result) real_XNextEvent = (decltype(real_XNextEvent))result;
+            return (void*)&XNextEvent;
+        }
         if (!std::strcmp(name, "eglSwapBuffers")) return (void*)&eglSwapBuffers;
         if (!std::strcmp(name, "glfwSwapBuffers")) {
             real_glfwSwapBuffers = (void (*)(void*))result;
@@ -113,11 +144,15 @@ extern "C" void* dlsym(void* handle, const char* name) {
     return result;
 }
 
-static OverlayState g_overlay;
+static void* real_sym_global(const char* lib, const char* name) {
+    void* h = dlopen(lib, RTLD_NOW | RTLD_NOLOAD);
+    if (!h) return nullptr;
+    return g_real_dlsym ? g_real_dlsym(h, name) : nullptr;
+}
+
 OverlayState& overlay() { return g_overlay; }
 
 static bool g_imgui_ctx = false;
-static void* g_gl_ctx = nullptr;
 static const char* g_glsl_version = "#version 150";
 
 static double now_seconds() {
@@ -196,13 +231,18 @@ extern "C" void glXSwapBuffers(Display* dpy, GLXDrawable drawable) {
     if (!real_glXSwapBuffers) {
         real_glXSwapBuffers =
             (decltype(real_glXSwapBuffers))dlsym(RTLD_NEXT, "glXSwapBuffers");
+        if (!real_glXSwapBuffers)
+            real_glXSwapBuffers = (decltype(real_glXSwapBuffers))
+                real_sym_global("libGL.so.1", "glXSwapBuffers");
+        if (!real_glXSwapBuffers)
+            real_glXSwapBuffers = (decltype(real_glXSwapBuffers))
+                real_sym_global("libGLX.so.0", "glXSwapBuffers");
         // libGL может быть ещё не загружен (glfwCreateWindow зовёт swap
         // до готовности контекста) - тогда ничего не делаем.
         if (!real_glXSwapBuffers) return;
     }
 
     static long swaps = 0;
-    static long rendered = 0;
     ++swaps;
 
     // Контекст, текущий в этом потоке: надёжнее, чем glfwGetCurrentContext
@@ -238,8 +278,8 @@ extern "C" void glXSwapBuffers(Display* dpy, GLXDrawable drawable) {
 
     if (std::getenv("POWN_OVERLAY_DEBUG") && (swaps == 1 || swaps % 60 == 0))
         std::fprintf(stderr,
-                     "[pownoverlay] swap %ld open=%d rendered=%ld wa=%d %dx%d win=%lu\n",
-                     swaps, (int)g_overlay.open, rendered, wa_ok,
+                     "[pownoverlay] swap %ld open=%d wa=%d %dx%d win=%lu\n",
+                     swaps, (int)g_overlay.open, wa_ok,
                      wa_ok ? wa.width : 0, wa_ok ? wa.height : 0, game_win);
 
     if (g_gl_ctx && g_overlay.open && wa_ok) {
@@ -248,27 +288,45 @@ extern "C" void glXSwapBuffers(Display* dpy, GLXDrawable drawable) {
         g_overlay.width = wa.width;
         g_overlay.height = wa.height;
 
-        static double last_frame = 0;
-        double now = now_seconds();
-        ImGuiIO& io = ImGui::GetIO();
-        io.DisplaySize = ImVec2((float)wa.width, (float)wa.height);
-        io.DeltaTime = last_frame ? (float)(now - last_frame) : 1.0f / 60.0f;
-        last_frame = now;
-
-        Browser_Tick();
-        ImGui_ImplOpenGL3_NewFrame();
-        ImGui::NewFrame();
-        DrawOverlayUI();
-        ImGui::Render();
-        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-        ++rendered;
+        render_frame(real_dpy, game_win ? game_win : (Window)drawable,
+                     wa.width, wa.height);
     }
     real_glXSwapBuffers(dpy, drawable);
+}
+
+// Общая отрисовка кадра оверлея (из glXSwapBuffers или glfwSwapBuffers).
+static void render_frame(Display* dpy, Window win, int width, int height) {
+    if (!g_gl_ctx || !g_overlay.open || width <= 0 || height <= 0) return;
+    g_overlay.display = dpy;
+    g_overlay.window = win;
+    g_overlay.width = width;
+    g_overlay.height = height;
+
+    static double last_frame = 0;
+    double now = now_seconds();
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2((float)width, (float)height);
+    io.DeltaTime = last_frame ? (float)(now - last_frame) : 1.0f / 60.0f;
+    last_frame = now;
+
+    Browser_Tick();
+    ImGui_ImplOpenGL3_NewFrame();
+    ImGui::NewFrame();
+    DrawOverlayUI();
+    ImGui::Render();
+    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+
+    static int frames = 0;
+    if (std::getenv("POWN_OVERLAY_DEBUG") && (frames++ % 300) == 0)
+        std::fprintf(stderr, "[pownoverlay] frame %dx%d\n", width, height);
 }
 
 extern "C" int XNextEvent(Display* dpy, XEvent* ev) {
     if (!real_XNextEvent) {
         real_XNextEvent = (decltype(real_XNextEvent))dlsym(RTLD_NEXT, "XNextEvent");
+        if (!real_XNextEvent)
+            real_XNextEvent = (decltype(real_XNextEvent))
+                real_sym_global("libX11.so.6", "XNextEvent");
         if (!real_XNextEvent) return 0;
     }
     if (std::getenv("POWN_OVERLAY_DEBUG") && XPending(dpy) == 0)
