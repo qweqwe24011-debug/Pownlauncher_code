@@ -14,8 +14,11 @@
 #include "overlay.h"
 
 static int g_tab = 0;
+
+static void big_text(const char* text, float scale, ImU32 color);
+
 static const char* kTabs[] = {"Браузер", "Калькулятор", "Todo", "Таймер",
-                             "Заметки", "Часы", "Будильник"};
+                             "Заметки", "Часы", "Будильник", "Секундомер"};
 
 // ---------------------------------------------------------------- калькулятор
 
@@ -250,6 +253,25 @@ static void DrawTimer() {
         ImGui::GetItemRectMin(), IM_COL32(157, 204, 53, 255), buf);
 }
 
+// ----------------------------------------------------------------- секундомер
+
+static double g_stopwatch = 0;
+static bool g_stopwatch_run = false;
+
+static void DrawStopwatch() {
+    if (g_stopwatch_run) g_stopwatch += (double)ImGui::GetIO().DeltaTime;
+    int total = (int)g_stopwatch;
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%02d:%02d.%02d", total / 60, total % 60,
+                  (int)((g_stopwatch - total) * 100));
+    big_text(buf, 3.0f, IM_COL32(229, 224, 208, 255));
+    if (ImGui::Button("Старт")) g_stopwatch_run = true;
+    ImGui::SameLine();
+    if (ImGui::Button("Стоп")) g_stopwatch_run = false;
+    ImGui::SameLine();
+    if (ImGui::Button("Сброс")) { g_stopwatch_run = false; g_stopwatch = 0; }
+}
+
 // -------------------------------------------------------------------- заметки
 
 static char g_notes[8192] = "";
@@ -262,10 +284,12 @@ static void DrawNotes() {
 // ----------------------------------------------------------------------- часы
 
 static void big_text(const char* text, float scale, ImU32 color) {
-    ImGui::Dummy(ImVec2(0, ImGui::GetFontSize() * scale * 1.15f));
-    ImGui::GetWindowDrawList()->AddText(
-        ImGui::GetFont(), ImGui::GetFontSize() * scale,
-        ImGui::GetItemRectMin(), color, text);
+    // PushFont с размером - штатный способ ImGui 1.92+, безопаснее AddText.
+    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * scale);
+    ImGui::PushStyleColor(ImGuiCol_Text, color);
+    ImGui::TextUnformatted(text);
+    ImGui::PopStyleColor();
+    ImGui::PopFont();
 }
 
 static void DrawClock() {
@@ -419,6 +443,7 @@ void OverlayUI_Save() {
     for (int i = 0; i < g_todo_count; ++i)
         std::fprintf(f, "todo=%d|%s\n", g_todos[i].done ? 1 : 0, g_todos[i].text);
     std::fprintf(f, "timer=%d\n", g_timer_min);
+    std::fprintf(f, "tab=%d\n", g_tab);
     std::fprintf(f, "alarm=%d|%d|%d\n", g_alarm_on ? 1 : 0, g_alarm_h, g_alarm_m);
     std::fclose(f);
 }
@@ -446,6 +471,9 @@ void OverlayUI_Load() {
             ++g_todo_count;
         } else if (!std::strncmp(line, "timer=", 6)) {
             g_timer_min = std::atoi(line + 6);
+        } else if (!std::strncmp(line, "tab=", 4)) {
+            g_tab = std::atoi(line + 4);
+            if (g_tab < 0 || g_tab >= IM_ARRAYSIZE(kTabs)) g_tab = 0;
         } else if (!std::strncmp(line, "alarm=", 6)) {
             int on = 0, h = 7, m = 30;
             if (std::sscanf(line + 6, "%d|%d|%d", &on, &h, &m) == 3) {
@@ -530,11 +558,18 @@ void DrawOverlayUI() {
         ImVec2(0, 0), io.DisplaySize,
         IM_COL32(8, 8, 10, (int)(o.opacity * 255.0f)));
 
-    ImGui::SetNextWindowPos(ImVec2(0, 0));
-    ImGui::SetNextWindowSize(io.DisplaySize);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(0, 0, 0, 0));
-    ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(0, 0, 0, 0));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    // Панель по центру экрана, а не на весь экран.
+    float pw = std::fmin(io.DisplaySize.x * 0.82f, 1400.0f);
+    float ph = std::fmin(io.DisplaySize.y * 0.82f, 940.0f);
+    if (pw < 640.0f) pw = std::fmin(io.DisplaySize.x, 640.0f);
+    if (ph < 420.0f) ph = std::fmin(io.DisplaySize.y, 420.0f);
+    ImGui::SetNextWindowPos(ImVec2((io.DisplaySize.x - pw) * 0.5f,
+                                  (io.DisplaySize.y - ph) * 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(pw, ph));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(18, 20, 24, 240));
+    ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(255, 255, 255, 30));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 14.0f);
     ImGui::Begin("##overlay", nullptr,
                  ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                  ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar |
@@ -569,11 +604,12 @@ void DrawOverlayUI() {
         case 4: DrawNotes(); break;
         case 5: DrawClock(); break;
         case 6: DrawAlarm(); break;
+        case 7: DrawStopwatch(); break;
         default: break;
     }
     ImGui::EndChild();
 
     ImGui::End();
-    ImGui::PopStyleVar();
+    ImGui::PopStyleVar(2);
     ImGui::PopStyleColor(2);
 }

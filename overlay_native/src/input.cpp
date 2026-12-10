@@ -82,6 +82,10 @@ static void feed_text(Display* dpy, XKeyEvent& ke) {
     if (n > 0 && (st == XLookupChars || st == XLookupBoth)) {
         buf[n] = 0;
         ImGui::GetIO().AddInputCharactersUTF8(buf);
+        if (std::getenv("POWN_OVERLAY_DEBUG"))
+            std::fprintf(stderr, "[pownoverlay] text: %s\n", buf);
+    } else if (std::getenv("POWN_OVERLAY_DEBUG")) {
+        std::fprintf(stderr, "[pownoverlay] no text (n=%d st=%d)\n", n, (int)st);
     }
 }
 
@@ -132,6 +136,8 @@ bool overlay_handle_xevent(Display* dpy, XEvent& ev) {
         case ButtonPress:
         case ButtonRelease: {
             bool down = ev.type == ButtonPress;
+            // Позицию сообщаем ДО кнопки: иначе клик уходит по старой точке.
+            io.AddMousePosEvent((float)ev.xbutton.x, (float)ev.xbutton.y);
             switch (ev.xbutton.button) {
                 case Button1: io.AddMouseButtonEvent(0, down); break;
                 case Button2: io.AddMouseButtonEvent(2, down); break;
@@ -140,7 +146,6 @@ bool overlay_handle_xevent(Display* dpy, XEvent& ev) {
                 case Button5: if (down) io.AddMouseWheelEvent(0, -1); break;
                 default: break;
             }
-            io.AddMousePosEvent((float)ev.xbutton.x, (float)ev.xbutton.y);
             if (OverlayUI_BrowserActive())
                 Browser_HandleXEvent(ev);
             return true;
