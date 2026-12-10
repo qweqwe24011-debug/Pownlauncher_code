@@ -23,6 +23,7 @@ versions_cache.json
 overlay_state.json
 overlay_browser/
 overlay.log*
+overlay_native/*.so
 custom/
 backups/
 java/
