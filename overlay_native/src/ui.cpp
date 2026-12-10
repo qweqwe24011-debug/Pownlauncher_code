@@ -249,10 +249,6 @@ static void DrawTimer() {
     if (ImGui::Button("Сброс")) { g_timer_running = false; g_timer_left = 0; }
     ImGui::EndGroup();
 
-    if (g_timer_running) {
-        g_timer_left -= ImGui::GetIO().DeltaTime;
-        if (g_timer_left <= 0) { g_timer_left = 0; g_timer_running = false; bell(); }
-    }
     int s = (int)g_timer_left;
     char buf[32];
     std::snprintf(buf, sizeof(buf), "%02d:%02d", s / 60, s % 60);
@@ -268,7 +264,6 @@ static double g_stopwatch = 0;
 static bool g_stopwatch_run = false;
 
 static void DrawStopwatch() {
-    if (g_stopwatch_run) g_stopwatch += (double)ImGui::GetIO().DeltaTime;
     int total = (int)g_stopwatch;
     char buf[32];
     std::snprintf(buf, sizeof(buf), "%02d:%02d.%02d", total / 60, total % 60,
@@ -291,21 +286,28 @@ static char g_notes[8192] = "";
 static void DrawNotes() {
     ImGui::InputTextMultiline("##notes", g_notes, sizeof(g_notes),
                               ImVec2(-1, 320));
+    static char last_saved[sizeof(g_notes)] = "";
+    static double last_save_time = 0;
+    double now = ImGui::GetTime();
+    if (std::strcmp(last_saved, g_notes) != 0 && now - last_save_time > 2.0) {
+        last_save_time = now;
+        std::snprintf(last_saved, sizeof(last_saved), "%s", g_notes);
+        OverlayUI_Save();
+    }
 }
 
 // ----------------------------------------------------------------------- часы
 
 static void big_text(const char* text, float scale, ImU32 color) {
-    // PushFont с размером - штатный способ ImGui 1.92+, безопаснее AddText.
-    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * scale);
+    // Только один размер шрифта на весь оверлей: динамический бейк других
+    // размеров в ImGui 1.93 портит глифы в атласе (глюки с цифрами).
+    (void)scale;
     float w = ImGui::CalcTextSize(text).x;
-    ImGui::PopFont();
     center_x(w);
-    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * scale);
     ImGui::PushStyleColor(ImGuiCol_Text, color);
     ImGui::TextUnformatted(text);
     ImGui::PopStyleColor();
-    ImGui::PopFont();
+    ImGui::Spacing();
 }
 
 static void DrawClock() {
@@ -345,15 +347,8 @@ static void DrawAlarm() {
     time_t t = time(nullptr);
     struct tm tm;
     localtime_r(&t, &tm);
-    if (g_alarm_on && tm.tm_hour == g_alarm_h && tm.tm_min == g_alarm_m) {
-        if (!g_alarm_fired) {
-            g_alarm_fired = true;
-            bell();
-        }
+    if (g_alarm_fired)
         ImGui::TextColored(ImVec4(1, 0.85f, 0.2f, 1), "Пора!");
-    } else {
-        g_alarm_fired = false;
-    }
     ImGui::TextDisabled("Сейчас %02d:%02d", tm.tm_hour, tm.tm_min);
     ImGui::EndGroup();
 }
@@ -457,7 +452,8 @@ void OverlayUI_Save() {
     if (!f) return;
     std::fputs("notes=", f);
     for (const char* c = g_notes; *c; ++c) {
-        if (*c == '\n') std::fputs("\\n", f);
+        if (*c == '\\') std::fputs("\\\\", f);
+        else if (*c == '\n') std::fputs("\\n", f);
         else if (*c == '\r') continue;
         else std::fputc(*c, f);
     }
@@ -483,6 +479,7 @@ void OverlayUI_Load() {
             size_t j = 0;
             for (const char* c = line + 6; *c && j + 1 < sizeof(g_notes); ++c) {
                 if (c[0] == '\\' && c[1] == 'n') { g_notes[j++] = '\n'; ++c; }
+                else if (c[0] == '\\' && c[1] == '\\') { g_notes[j++] = '\\'; ++c; }
                 else g_notes[j++] = *c;
             }
             g_notes[j] = 0;
@@ -559,6 +556,26 @@ void OverlayUI_SetupStyle() {
     c[ImGuiCol_ScrollbarGrabActive] = ImVec4(1.00f, 1.00f, 1.00f, 0.40f);
 }
 
+// Время должно идти независимо от открытой вкладки.
+static void tick_time_based() {
+    ImGuiIO& io = ImGui::GetIO();
+    if (g_timer_running) {
+        g_timer_left -= io.DeltaTime;
+        if (g_timer_left <= 0) { g_timer_left = 0; g_timer_running = false; bell(); }
+    }
+    if (g_stopwatch_run) g_stopwatch += (double)io.DeltaTime;
+    if (g_alarm_on) {
+        time_t t = time(nullptr);
+        struct tm tm;
+        localtime_r(&t, &tm);
+        if (tm.tm_hour == g_alarm_h && tm.tm_min == g_alarm_m) {
+            if (!g_alarm_fired) { g_alarm_fired = true; bell(); }
+        } else {
+            g_alarm_fired = false;
+        }
+    }
+}
+
 void OverlayUI_Warmup() {
     // Прогреть все вкладки: к первому кадру все нужные глифы уже в атласе.
     int saved = g_tab;
@@ -572,6 +589,7 @@ void OverlayUI_Warmup() {
 }
 
 void DrawOverlayUI() {
+    if (!g_warming) tick_time_based();
     OverlayState& o = overlay();
     ImGuiIO& io = ImGui::GetIO();
     io.MouseDrawCursor = true;
