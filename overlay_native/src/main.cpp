@@ -57,6 +57,14 @@ static T glfw_sym(const char* name) {
 static OverlayState g_overlay;
 static void* g_gl_ctx = nullptr;
 
+// Отключаем многопоточную оптимизацию драйвера NVIDIA: его рабочий поток
+// падает при отрисовке ImGui внутри чужого GL-контекста. Должно случиться
+// до создания контекста, поэтому в конструкторе, а не в overlay().
+__attribute__((constructor)) static void overlay_env_ctor() {
+    if (!std::getenv("__GL_THREADED_OPTIMIZATIONS"))
+        setenv("__GL_THREADED_OPTIMIZATIONS", "0", 1);
+}
+
 static void* real_sym_global(const char* lib, const char* name);
 
 // Прямые вызовы GLX-функций в Java-процессе не резолвятся
@@ -348,6 +356,7 @@ extern "C" void glXSwapBuffers(Display* dpy, GLXDrawable drawable) {
 // Общая отрисовка кадра оверлея (из glXSwapBuffers или glfwSwapBuffers).
 static void render_frame(Display* dpy, Window win, int width, int height) {
     if (!g_gl_ctx || !g_overlay.open || width <= 0 || height <= 0) return;
+    if (std::getenv("POWN_OVERLAY_NO_RENDER")) return;  // контрольный режим
     g_overlay.display = dpy;
     g_overlay.window = win;
     g_overlay.width = width;
