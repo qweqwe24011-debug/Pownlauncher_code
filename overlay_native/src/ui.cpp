@@ -616,21 +616,9 @@ void DrawOverlayUI() {
                  ImGuiWindowFlags_NoSavedSettings |
                  ImGuiWindowFlags_NoBringToFrontOnFocus);
 
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 12.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(14, 8));
     ImGui::TextColored(ImVec4(0.55f, 0.72f, 0.18f, 1.0f), "Pownlauncher");
-    ImGui::SameLine(0, 20);
-    for (int i = 0; i < IM_ARRAYSIZE(kTabs); ++i) {
-        if (i) ImGui::SameLine(0, 6);
-        bool active = g_tab == i;
-        if (active)
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.45f, 0.56f, 0.14f, 1.0f));
-        if (ImGui::Button(kTabs[i])) g_tab = i;
-        if (active) ImGui::PopStyleColor();
-    }
     ImGui::SameLine();
     ImGui::TextDisabled("Ctrl+Shift+O / Esc");
-    ImGui::PopStyleVar(2);
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();
@@ -642,7 +630,7 @@ void DrawOverlayUI() {
     ImGui::Indent((avail_w - content_w) * 0.5f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 18));
     ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(0, 0, 0, 0));
-    ImGui::BeginChild("##content", ImVec2(content_w, 0));
+    ImGui::BeginChild("##content", ImVec2(content_w, -52));
     switch (g_tab) {
         case 0: DrawBrowser(); break;
         case 1: DrawCalculator(); break;
@@ -658,6 +646,28 @@ void DrawOverlayUI() {
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();
     ImGui::Unindent((avail_w - content_w) * 0.5f);
+
+    // Нижняя панель вкладок, как в Steam.
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 14.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(16, 9));
+    float total = 0.0f;
+    for (int i = 0; i < IM_ARRAYSIZE(kTabs); ++i)
+        total += ImGui::CalcTextSize(kTabs[i]).x + 32.0f + 6.0f;
+    total -= 6.0f;
+    float bar_avail = ImGui::GetContentRegionAvail().x;
+    if (total < bar_avail) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (bar_avail - total) * 0.5f);
+    for (int i = 0; i < IM_ARRAYSIZE(kTabs); ++i) {
+        if (i) ImGui::SameLine(0, 6);
+        bool active = g_tab == i;
+        if (active)
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.45f, 0.56f, 0.14f, 1.0f));
+        if (ImGui::Button(kTabs[i])) g_tab = i;
+        if (active) ImGui::PopStyleColor();
+    }
+    ImGui::PopStyleVar(2);
 
     ImGui::End();
     ImGui::PopStyleVar(2);
