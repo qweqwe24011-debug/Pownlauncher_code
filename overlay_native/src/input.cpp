@@ -5,15 +5,12 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <unistd.h>
 
 #include "imgui.h"
 #include "browser.h"
 #include "overlay.h"
-
-static XIM g_xim = nullptr;
-static XIC g_xic = nullptr;
-static Window g_ic_window = 0;
 
 static ImGuiKey key_from_keysym(KeySym ks) {
     if (ks >= XK_a && ks <= XK_z) return (ImGuiKey)(ImGuiKey_A + (ks - XK_a));
@@ -62,41 +59,137 @@ static ImGuiKey key_from_keysym(KeySym ks) {
     }
 }
 
-static void feed_text(Display* dpy, XKeyEvent& ke) {
-    if (!g_xim) g_xim = XOpenIM(dpy, nullptr, nullptr, nullptr);
-    if (!g_xim) return;
-    if (!g_xic || g_ic_window != ke.window) {
-        if (g_xic) XDestroyIC(g_xic);
-        g_ic_window = ke.window;
-        g_xic = XCreateIC(g_xim,
-                          XNInputStyle, XIMPreeditNothing | XIMStatusNothing,
-                          XNClientWindow, ke.window,
-                          XNFocusWindow, ke.window,
-                          nullptr);
+// X11-keysym -> Unicode для раскладок, которые XLookupString не отдаёт
+// (кириллица и т.п.). Таблица собрана из /usr/include/X11/keysymdef.h.
+// Без XIM: внутри Java-процесса свой метод ввода ненадёжен.
+static unsigned keysym_to_unicode(KeySym ks) {
+    if (ks >= 0x01000100 && ks <= 0x0110ffff)
+        return (unsigned)(ks & 0x00ffffff);
+    switch (ks) {
+        case 0x06a1: return 0x0452;
+        case 0x06a2: return 0x0453;
+        case 0x06a3: return 0x0451;
+        case 0x06a4: return 0x0454;
+        case 0x06a5: return 0x0455;
+        case 0x06a6: return 0x0456;
+        case 0x06a7: return 0x0457;
+        case 0x06a8: return 0x0458;
+        case 0x06a9: return 0x0459;
+        case 0x06aa: return 0x045a;
+        case 0x06ab: return 0x045b;
+        case 0x06ac: return 0x045c;
+        case 0x06ad: return 0x0491;
+        case 0x06ae: return 0x045e;
+        case 0x06af: return 0x045f;
+        case 0x06b0: return 0x2116;
+        case 0x06b1: return 0x0402;
+        case 0x06b2: return 0x0403;
+        case 0x06b3: return 0x0401;
+        case 0x06b4: return 0x0404;
+        case 0x06b5: return 0x0405;
+        case 0x06b6: return 0x0406;
+        case 0x06b7: return 0x0407;
+        case 0x06b8: return 0x0408;
+        case 0x06b9: return 0x0409;
+        case 0x06ba: return 0x040a;
+        case 0x06bb: return 0x040b;
+        case 0x06bc: return 0x040c;
+        case 0x06bd: return 0x0490;
+        case 0x06be: return 0x040e;
+        case 0x06bf: return 0x040f;
+        case 0x06c0: return 0x044e;
+        case 0x06c1: return 0x0430;
+        case 0x06c2: return 0x0431;
+        case 0x06c3: return 0x0446;
+        case 0x06c4: return 0x0434;
+        case 0x06c5: return 0x0435;
+        case 0x06c6: return 0x0444;
+        case 0x06c7: return 0x0433;
+        case 0x06c8: return 0x0445;
+        case 0x06c9: return 0x0438;
+        case 0x06ca: return 0x0439;
+        case 0x06cb: return 0x043a;
+        case 0x06cc: return 0x043b;
+        case 0x06cd: return 0x043c;
+        case 0x06ce: return 0x043d;
+        case 0x06cf: return 0x043e;
+        case 0x06d0: return 0x043f;
+        case 0x06d1: return 0x044f;
+        case 0x06d2: return 0x0440;
+        case 0x06d3: return 0x0441;
+        case 0x06d4: return 0x0442;
+        case 0x06d5: return 0x0443;
+        case 0x06d6: return 0x0436;
+        case 0x06d7: return 0x0432;
+        case 0x06d8: return 0x044c;
+        case 0x06d9: return 0x044b;
+        case 0x06da: return 0x0437;
+        case 0x06db: return 0x0448;
+        case 0x06dc: return 0x044d;
+        case 0x06dd: return 0x0449;
+        case 0x06de: return 0x0447;
+        case 0x06df: return 0x044a;
+        case 0x06e0: return 0x042e;
+        case 0x06e1: return 0x0410;
+        case 0x06e2: return 0x0411;
+        case 0x06e3: return 0x0426;
+        case 0x06e4: return 0x0414;
+        case 0x06e5: return 0x0415;
+        case 0x06e6: return 0x0424;
+        case 0x06e7: return 0x0413;
+        case 0x06e8: return 0x0425;
+        case 0x06e9: return 0x0418;
+        case 0x06ea: return 0x0419;
+        case 0x06eb: return 0x041a;
+        case 0x06ec: return 0x041b;
+        case 0x06ed: return 0x041c;
+        case 0x06ee: return 0x041d;
+        case 0x06ef: return 0x041e;
+        case 0x06f0: return 0x041f;
+        case 0x06f1: return 0x042f;
+        case 0x06f2: return 0x0420;
+        case 0x06f3: return 0x0421;
+        case 0x06f4: return 0x0422;
+        case 0x06f5: return 0x0423;
+        case 0x06f6: return 0x0416;
+        case 0x06f7: return 0x0412;
+        case 0x06f8: return 0x042c;
+        case 0x06f9: return 0x042b;
+        case 0x06fa: return 0x0417;
+        case 0x06fb: return 0x0428;
+        case 0x06fc: return 0x042d;
+        case 0x06fd: return 0x0429;
+        case 0x06fe: return 0x0427;
+        case 0x06ff: return 0x042a;
+        default: return 0;
     }
-    if (!g_xic) {
-        if (std::getenv("POWN_OVERLAY_DEBUG"))
-            std::fprintf(stderr, "[pownoverlay] XIC create failed (xim=%p)\n", (void*)g_xim);
-        return;
-    }
-    char buf[64];
+}
+
+static void feed_text(XKeyEvent& ke) {
+    char buf[16];
     KeySym ks = 0;
-    int st = 0;
-    int n = Xutf8LookupString(g_xic, &ke, buf, sizeof(buf) - 1, &ks, &st);
-    if (n <= 0) {
-        // XIM не дал текст - пробуем обычный Latin-1-путь.
-        n = XLookupString(&ke, buf, sizeof(buf) - 1, &ks, nullptr);
-        st = XLookupChars;
-    }
-    if (n > 0 && (st == XLookupChars || st == XLookupBoth)) {
+    int n = XLookupString(&ke, buf, sizeof(buf) - 1, &ks, nullptr);
+    if (n > 0) {
         buf[n] = 0;
         ImGui::GetIO().AddInputCharactersUTF8(buf);
-        if (std::getenv("POWN_OVERLAY_DEBUG"))
-            std::fprintf(stderr, "[pownoverlay] text: %s\n", buf);
-    } else if (std::getenv("POWN_OVERLAY_DEBUG")) {
-        std::fprintf(stderr, "[pownoverlay] no text (n=%d st=%d ks=0x%lx)\n",
-                     n, (int)st, (unsigned long)ks);
+        return;
     }
+    unsigned cp = keysym_to_unicode(ks);
+    if (!cp) return;
+    char utf8[5];
+    int len = 0;
+    if (cp < 0x80) {
+        utf8[len++] = (char)cp;
+    } else if (cp < 0x800) {
+        utf8[len++] = (char)(0xC0 | (cp >> 6));
+        utf8[len++] = (char)(0x80 | (cp & 0x3F));
+    } else {
+        utf8[len++] = (char)(0xE0 | (cp >> 12));
+        utf8[len++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        utf8[len++] = (char)(0x80 | (cp & 0x3F));
+    }
+    utf8[len] = 0;
+    ImGui::GetIO().AddInputCharactersUTF8(utf8);
 }
 
 static void toggle() {
@@ -110,6 +203,7 @@ static void toggle() {
 }
 
 bool overlay_handle_xevent(Display* dpy, XEvent& ev) {
+    (void)dpy;
     if (ev.type == KeyPress) {
         KeySym ks = XLookupKeysym(&ev.xkey, 0);
         bool ctrl = (ev.xkey.state & ControlMask) != 0;
@@ -131,7 +225,7 @@ bool overlay_handle_xevent(Display* dpy, XEvent& ev) {
         case KeyPress: {
             ImGuiKey k = key_from_keysym(XLookupKeysym(&ev.xkey, 0));
             if (k != ImGuiKey_None) io.AddKeyEvent(k, true);
-            feed_text(dpy, ev.xkey);
+            feed_text(ev.xkey);
             if (OverlayUI_BrowserActive() && !io.WantTextInput)
                 Browser_HandleXEvent(ev);
             return true;
