@@ -22,7 +22,7 @@ SRC = src/main.cpp src/input.cpp src/ui.cpp src/browser.cpp \
       $(IMGUI_DIR)/backends/imgui_impl_opengl3.cpp
 
 TARGET = libpownoverlay.so
-FONT_HDR = src/font_regular.h
+FONT_HDR = src/font_regular.h src/font_icons.h
 HELPER =
 
 CXXFLAGS = -std=c++17 -O2 -fPIC -Wall -Wextra -Wno-unused-parameter \
@@ -47,8 +47,11 @@ endif
 
 all: $(TARGET) $(HELPER)
 
-$(FONT_HDR): vendor/fonts/NotoSans-Regular.ttf tools/embed_font.py
+src/font_regular.h: vendor/fonts/NotoSans-Regular.ttf tools/embed_font.py
 	python3 tools/embed_font.py $< kFontRegular > $@
+
+src/font_icons.h: vendor/fonts/MaterialIcons-Regular.ttf tools/embed_font.py
+	python3 tools/embed_font.py $< kIconFont > $@
 
 $(TARGET): $(SRC) src/overlay.h src/browser.h $(FONT_HDR)
 	$(CXX) $(CXXFLAGS) -o $@ $(SRC) $(LDFLAGS)

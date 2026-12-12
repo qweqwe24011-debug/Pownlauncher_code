@@ -21,6 +21,7 @@
 #include "imgui_impl_opengl3.h"
 #include "browser.h"
 #include "overlay.h"
+#include "font_icons.h"
 #include "font_regular.h"
 
 static int (*real_XNextEvent)(Display*, XEvent*) = nullptr;
@@ -258,6 +259,13 @@ static void ensure_imgui(void* ctx, int height) {
         static const ImWchar ranges[] = {0x0020, 0x00FF, 0x0400, 0x045F, 0};
         io.Fonts->AddFontFromMemoryTTF((void*)kFontRegular, (int)kFontRegularLen,
                                        13.0f, &fcfg, ranges);
+        // Иконки (Material Icons) сливаем в тот же шрифт.
+        ImFontConfig mcfg;
+        mcfg.MergeMode = true;
+        mcfg.FontDataOwnedByAtlas = false;
+        static const ImWchar icon_ranges[] = {0xE000, 0xF8FF, 0};
+        io.Fonts->AddFontFromMemoryTTF((void*)kIconFont, (int)kIconFontLen,
+                                       13.0f, &mcfg, icon_ranges);
         ImGui::GetStyle().FontSizeBase = 13.0f * scale;
         OverlayUI_SetupStyle();
         g_imgui_ctx = true;
@@ -392,11 +400,12 @@ static void render_frame(Display* dpy, Window win, int width, int height) {
             ImGuiIO& dio = ImGui::GetIO();
             ImFont* f = ImGui::GetFont();
             std::fprintf(stderr,
-                "[pownoverlay] fonts=%d current=%s size=%.1f A=%d CYR=%d tex=%d\n",
+                "[pownoverlay] fonts=%d current=%s size=%.1f A=%d CYR=%d ICON=%d tex=%d\n",
                 dio.Fonts->Fonts.Size, f ? f->GetDebugName() : "?",
                 ImGui::GetFontSize(),
                 f ? (int)f->IsGlyphInFont('A') : -1,
                 f ? (int)f->IsGlyphInFont(0x0411) : -1,
+                f ? (int)f->IsGlyphInFont(0xE80B) : -1,
                 dio.Fonts->TexData ? (int)dio.Fonts->TexData->Status : -1);
 
             if (dio.Fonts->TexData) {

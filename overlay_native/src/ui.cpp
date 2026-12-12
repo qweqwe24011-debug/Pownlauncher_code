@@ -26,6 +26,27 @@ static void center_x(float item_w) {
 static const char* kTabs[] = {"Браузер", "Калькулятор", "Todo", "Таймер",
                              "Заметки", "Часы", "Будильник", "Секундомер"};
 
+// Material Icons (Private Use Area) для нижней панели.
+static const unsigned kPageIcons[] = {0xE80B, 0xEA5F, 0xE153, 0xE425,
+                                      0xE745, 0xE8B5, 0xE855, 0xE9E4};
+
+static const char* icon_utf8(unsigned cp) {
+    static char buf[4][5];
+    static int idx = 0;
+    char* b = buf[idx++ & 3];
+    int n = 0;
+    if (cp < 0x800) {
+        b[n++] = (char)(0xC0 | (cp >> 6));
+        b[n++] = (char)(0x80 | (cp & 0x3F));
+    } else {
+        b[n++] = (char)(0xE0 | (cp >> 12));
+        b[n++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        b[n++] = (char)(0x80 | (cp & 0x3F));
+    }
+    b[n] = 0;
+    return b;
+}
+
 // ---------------------------------------------------------------- калькулятор
 
 static char g_calc_expr[192] = "";
@@ -599,8 +620,8 @@ void DrawOverlayUI() {
         IM_COL32(8, 8, 10, (int)(o.opacity * 255.0f)));
 
     // Панель по центру экрана, а не на весь экран.
-    float pw = std::fmin(io.DisplaySize.x * 0.82f, 1400.0f);
-    float ph = std::fmin(io.DisplaySize.y * 0.82f, 940.0f);
+    float pw = std::fmin(io.DisplaySize.x * 0.92f, 1500.0f);
+    float ph = std::fmin(io.DisplaySize.y * 0.92f, 960.0f);
     if (pw < 640.0f) pw = std::fmin(io.DisplaySize.x, 640.0f);
     if (ph < 420.0f) ph = std::fmin(io.DisplaySize.y, 420.0f);
     ImGui::SetNextWindowPos(ImVec2((io.DisplaySize.x - pw) * 0.5f,
@@ -617,8 +638,10 @@ void DrawOverlayUI() {
                  ImGuiWindowFlags_NoBringToFrontOnFocus);
 
     ImGui::TextColored(ImVec4(0.55f, 0.72f, 0.18f, 1.0f), "Pownlauncher");
+    ImGui::SameLine(0, 16);
+    ImGui::TextUnformatted(kTabs[g_tab]);
     ImGui::SameLine();
-    ImGui::TextDisabled("Ctrl+Shift+O / Esc");
+    ImGui::TextDisabled("· Ctrl+Shift+O / Esc");
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();
@@ -630,7 +653,7 @@ void DrawOverlayUI() {
     ImGui::Indent((avail_w - content_w) * 0.5f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 18));
     ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(0, 0, 0, 0));
-    ImGui::BeginChild("##content", ImVec2(content_w, -52));
+    ImGui::BeginChild("##content", ImVec2(content_w, -78));
     switch (g_tab) {
         case 0: DrawBrowser(); break;
         case 1: DrawCalculator(); break;
@@ -651,20 +674,22 @@ void DrawOverlayUI() {
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 14.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(16, 9));
-    float total = 0.0f;
-    for (int i = 0; i < IM_ARRAYSIZE(kTabs); ++i)
-        total += ImGui::CalcTextSize(kTabs[i]).x + 32.0f + 6.0f;
-    total -= 6.0f;
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 12.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0, 0));
+    const float btn = 42.0f, gap = 8.0f;
+    float total = IM_ARRAYSIZE(kTabs) * btn + (IM_ARRAYSIZE(kTabs) - 1) * gap;
     float bar_avail = ImGui::GetContentRegionAvail().x;
-    if (total < bar_avail) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (bar_avail - total) * 0.5f);
+    if (total < bar_avail)
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (bar_avail - total) * 0.5f);
     for (int i = 0; i < IM_ARRAYSIZE(kTabs); ++i) {
-        if (i) ImGui::SameLine(0, 6);
+        if (i) ImGui::SameLine(0, gap);
         bool active = g_tab == i;
         if (active)
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.45f, 0.56f, 0.14f, 1.0f));
-        if (ImGui::Button(kTabs[i])) g_tab = i;
+        ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.4f);
+        if (ImGui::Button(icon_utf8(kPageIcons[i]), ImVec2(btn, btn))) g_tab = i;
+        ImGui::PopFont();
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kTabs[i]);
         if (active) ImGui::PopStyleColor();
     }
     ImGui::PopStyleVar(2);
