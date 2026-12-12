@@ -42,7 +42,7 @@ CXXFLAGS += -DWITH_CEF -std=c++20 -I$(CEF_DIR)
 LDFLAGS := -L$(CEF_DIR)/Release $(LDFLAGS) -lGL \
            $(CEF_DIR)/build/libcef_dll_wrapper/libcef_dll_wrapper.a \
            -lcef -Wl,-rpath,$(CEF_DIR)/Release -lpthread
-HELPER = powncef_helper
+HELPER = cef_bridge
 endif
 
 all: $(TARGET) $(HELPER)
@@ -56,12 +56,13 @@ src/font_icons.h: vendor/fonts/MaterialIcons-Regular.ttf tools/embed_font.py
 $(TARGET): $(SRC) src/overlay.h src/browser.h $(FONT_HDR)
 	$(CXX) $(CXXFLAGS) -o $@ $(SRC) $(LDFLAGS)
 
-powncef_helper: src/cef_helper.cpp
+cef_bridge: src/cef_bridge.cpp src/cef_bridge.h
 	$(CXX) $(CXXFLAGS) -o $@ $< \
 	    $(CEF_DIR)/build/libcef_dll_wrapper/libcef_dll_wrapper.a \
-	    -L$(CEF_DIR)/Release -lcef -Wl,-rpath,$(CEF_DIR)/Release
+	    -L$(CEF_DIR)/Release -lcef -Wl,-rpath,$(CEF_DIR)/Release \
+	    -lpthread -lrt
 
 clean:
-	rm -f $(TARGET) $(FONT_HDR) powncef_helper
+	rm -f $(TARGET) $(FONT_HDR) cef_bridge powncef_helper
 
 .PHONY: all clean
