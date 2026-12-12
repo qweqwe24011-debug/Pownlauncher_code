@@ -18,9 +18,16 @@ static int g_tab = 0;
 static void big_text(const char* text, float scale, ImU32 color);
 
 static void center_x(float item_w) {
-    float avail = ImGui::GetContentRegionAvail().x;
+    // Считаем от начала контента окна, а не от текущего курсора:
+    // GetContentRegionAvail() зависит от курсора и копил сдвиг.
+    float start = ImGui::GetCursorStartPos().x;
+    float cur = ImGui::GetCursorPosX();
+    float avail = ImGui::GetContentRegionAvail().x + (cur - start);
+    if (std::getenv("POWN_OVERLAY_DEBUG"))
+        std::fprintf(stderr, "[pownoverlay] cx start=%.0f cur=%.0f avail=%.0f w=%.0f\n",
+                     (double)start, (double)cur, (double)avail, (double)item_w);
     if (item_w < avail)
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - item_w) * 0.5f);
+        ImGui::SetCursorPosX(start + (avail - item_w) * 0.5f);
 }
 
 static const char* kTabs[] = {"Браузер", "Калькулятор", "Todo", "Таймер",
@@ -255,11 +262,25 @@ static void bell() {
 }
 
 static void DrawTimer() {
-    center_x(260);
+    int s_left = (int)g_timer_left;
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%02d:%02d", s_left / 60, s_left % 60);
+    big_text(buf, 2.2f, IM_COL32(157, 204, 53, 255));
+
+    center_x(180);
     ImGui::BeginGroup();
-    ImGui::SetNextItemWidth(100);
-    ImGui::InputInt("Минуты", &g_timer_min);
-    if (g_timer_min < 0) g_timer_min = 0;
+    if (ImGui::Button("-##min", ImVec2(32, 30))) g_timer_min = g_timer_min > 0 ? g_timer_min - 1 : 0;
+    ImGui::SameLine();
+    ImGui::Text("%02d", g_timer_min);
+    ImGui::SameLine();
+    if (ImGui::Button("+##min", ImVec2(32, 30))) g_timer_min = g_timer_min < 999 ? g_timer_min + 1 : 999;
+    ImGui::SameLine();
+    ImGui::TextUnformatted("Минуты");
+    ImGui::EndGroup();
+
+    float bw = (ImGui::CalcTextSize("Старт").x + 32) + (ImGui::CalcTextSize("Пауза").x + 32)
+             + (ImGui::CalcTextSize("Сброс").x + 32) + 12;
+    center_x(bw);
     if (ImGui::Button("Старт")) {
         if (g_timer_left <= 0) g_timer_left = (float)g_timer_min * 60.0f;
         g_timer_running = true;
@@ -268,16 +289,8 @@ static void DrawTimer() {
     if (ImGui::Button("Пауза")) g_timer_running = false;
     ImGui::SameLine();
     if (ImGui::Button("Сброс")) { g_timer_running = false; g_timer_left = 0; }
-    ImGui::EndGroup();
-
-    int s = (int)g_timer_left;
-    char buf[32];
-    std::snprintf(buf, sizeof(buf), "%02d:%02d", s / 60, s % 60);
-    ImGui::Dummy(ImVec2(0, ImGui::GetFontSize() * 3.2f));
-    ImGui::GetWindowDrawList()->AddText(
-        ImGui::GetFont(), ImGui::GetFontSize() * 3.0f,
-        ImGui::GetItemRectMin(), IM_COL32(157, 204, 53, 255), buf);
 }
+
 
 // ----------------------------------------------------------------- секундомер
 
@@ -353,26 +366,45 @@ static int g_alarm_m = 30;
 static bool g_alarm_fired = false;
 
 static void DrawAlarm() {
-    center_x(260);
+    center_x(170);
     ImGui::BeginGroup();
-    ImGui::SetNextItemWidth(80);
-    ImGui::InputInt("Часы", &g_alarm_h);
-    ImGui::SetNextItemWidth(80);
-    ImGui::InputInt("Минуты", &g_alarm_m);
-    if (g_alarm_h < 0) g_alarm_h = 0;
-    if (g_alarm_h > 23) g_alarm_h = 23;
-    if (g_alarm_m < 0) g_alarm_m = 0;
-    if (g_alarm_m > 59) g_alarm_m = 59;
+    if (ImGui::Button("-##h", ImVec2(30, 30))) g_alarm_h = (g_alarm_h + 23) % 24;
+    ImGui::SameLine();
+    ImGui::Text("%02d", g_alarm_h);
+    ImGui::SameLine();
+    if (ImGui::Button("+##h", ImVec2(30, 30))) g_alarm_h = (g_alarm_h + 1) % 24;
+    ImGui::SameLine();
+    ImGui::TextUnformatted("Часы");
+    ImGui::EndGroup();
+
+    center_x(170);
+    ImGui::BeginGroup();
+    if (ImGui::Button("-##m", ImVec2(30, 30))) g_alarm_m = (g_alarm_m + 59) % 60;
+    ImGui::SameLine();
+    ImGui::Text("%02d", g_alarm_m);
+    ImGui::SameLine();
+    if (ImGui::Button("+##m", ImVec2(30, 30))) g_alarm_m = (g_alarm_m + 1) % 60;
+    ImGui::SameLine();
+    ImGui::TextUnformatted("Минуты");
+    ImGui::EndGroup();
+
+    float cw = 18 + 8 + ImGui::CalcTextSize("Включить").x;
+    center_x(cw);
     ImGui::Checkbox("Включить", &g_alarm_on);
 
     time_t t = time(nullptr);
     struct tm tm;
     localtime_r(&t, &tm);
-    if (g_alarm_fired)
+    char now_buf[48];
+    std::snprintf(now_buf, sizeof(now_buf), "Сейчас %02d:%02d", tm.tm_hour, tm.tm_min);
+    center_x(ImGui::CalcTextSize(now_buf).x);
+    ImGui::TextDisabled("%s", now_buf);
+    if (g_alarm_fired) {
+        center_x(ImGui::CalcTextSize("Пора!").x);
         ImGui::TextColored(ImVec4(1, 0.85f, 0.2f, 1), "Пора!");
-    ImGui::TextDisabled("Сейчас %02d:%02d", tm.tm_hour, tm.tm_min);
-    ImGui::EndGroup();
+    }
 }
+
 
 // ------------------------------------------------------------- браузер (CEF)
 
@@ -601,10 +633,11 @@ void OverlayUI_Warmup() {
     // Прогреть все вкладки: к первому кадру все нужные глифы уже в атласе.
     int saved = g_tab;
     g_warming = true;
-    for (int i = 0; i < IM_ARRAYSIZE(kTabs); ++i) {
-        g_tab = i;
-        DrawOverlayUI();
-    }
+    for (int pass = 0; pass < 2; ++pass)
+        for (int i = 0; i < IM_ARRAYSIZE(kTabs); ++i) {
+            g_tab = i;
+            DrawOverlayUI();
+        }
     g_warming = false;
     g_tab = saved;
 }
@@ -620,14 +653,14 @@ void DrawOverlayUI() {
         IM_COL32(8, 8, 10, (int)(o.opacity * 255.0f)));
 
     // Панель по центру экрана, а не на весь экран.
-    float pw = std::fmin(io.DisplaySize.x * 0.92f, 1500.0f);
-    float ph = std::fmin(io.DisplaySize.y * 0.92f, 960.0f);
+    float pw = std::fmin(io.DisplaySize.x * 0.74f, 1150.0f);
+    float ph = std::fmin(io.DisplaySize.y * 0.66f, 700.0f);
     if (pw < 640.0f) pw = std::fmin(io.DisplaySize.x, 640.0f);
     if (ph < 420.0f) ph = std::fmin(io.DisplaySize.y, 420.0f);
     ImGui::SetNextWindowPos(ImVec2((io.DisplaySize.x - pw) * 0.5f,
                                   (io.DisplaySize.y - ph) * 0.5f));
     ImGui::SetNextWindowSize(ImVec2(pw, ph));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(18, 20, 24, 240));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(18, 20, 24, 178));
     ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(255, 255, 255, 30));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 14.0f);
@@ -647,13 +680,9 @@ void DrawOverlayUI() {
     ImGui::Spacing();
 
     // Контент по центру, а не прижат к левому краю.
-    float avail_w = ImGui::GetContentRegionAvail().x;
-    float content_w = std::fmin(avail_w * 0.72f, 900.0f);
-    if (content_w < 320.0f) content_w = avail_w;
-    ImGui::Indent((avail_w - content_w) * 0.5f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 18));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 14));
     ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(0, 0, 0, 0));
-    ImGui::BeginChild("##content", ImVec2(content_w, -78));
+    ImGui::BeginChild("##content", ImVec2(0, -86));
     switch (g_tab) {
         case 0: DrawBrowser(); break;
         case 1: DrawCalculator(); break;
@@ -668,7 +697,6 @@ void DrawOverlayUI() {
     ImGui::EndChild();
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();
-    ImGui::Unindent((avail_w - content_w) * 0.5f);
 
     // Нижняя панель вкладок, как в Steam.
     ImGui::Spacing();
@@ -686,13 +714,14 @@ void DrawOverlayUI() {
         bool active = g_tab == i;
         if (active)
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.45f, 0.56f, 0.14f, 1.0f));
-        ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.4f);
+        ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.25f);
         if (ImGui::Button(icon_utf8(kPageIcons[i]), ImVec2(btn, btn))) g_tab = i;
         ImGui::PopFont();
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kTabs[i]);
         if (active) ImGui::PopStyleColor();
     }
     ImGui::PopStyleVar(2);
+    ImGui::Dummy(ImVec2(0, 10));
 
     ImGui::End();
     ImGui::PopStyleVar(2);

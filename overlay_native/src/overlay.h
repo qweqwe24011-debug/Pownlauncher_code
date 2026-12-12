@@ -11,7 +11,7 @@ struct OverlayState {
     Window window = 0;
     int width = 0;
     int height = 0;
-    float opacity = 0.5f;
+    float opacity = 0.35f;
     std::string state_path;   // где хранить настройки виджетов
     std::string cef_dir;      // дистрибутив CEF (Release/ + Resources/)
 };
