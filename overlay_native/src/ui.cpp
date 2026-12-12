@@ -185,9 +185,11 @@ static void DrawCalculator() {
 
     static const char* keys[] = {"7", "8", "9", "/", "4", "5", "6", "*",
                                  "1", "2", "3", "-", "0", ".", "=", "+"};
+    float gap = ImGui::GetStyle().ItemSpacing.x;
+    float kw = (ImGui::GetContentRegionAvail().x - gap * 3) / 4.0f;
     for (int i = 0; i < 16; ++i) {
         if (i % 4) ImGui::SameLine();
-        if (ImGui::Button(keys[i], ImVec2(52, 32))) {
+        if (ImGui::Button(keys[i], ImVec2(kw, ImGui::GetFontSize() * 1.9f))) {
             if (!std::strcmp(keys[i], "=")) {
                 calc_eval();
             } else {
@@ -269,7 +271,7 @@ static void DrawTimer() {
 
     center_x(180);
     ImGui::BeginGroup();
-    if (ImGui::Button("-##min", ImVec2(32, 30))) g_timer_min = g_timer_min > 0 ? g_timer_min - 1 : 0;
+    if (ImGui::Button("-##min", ImVec2(ImGui::GetFontSize() * 1.5f, ImGui::GetFontSize() * 1.5f))) g_timer_min = g_timer_min > 0 ? g_timer_min - 1 : 0;
     ImGui::SameLine();
     ImGui::Text("%02d", g_timer_min);
     ImGui::SameLine();
@@ -368,7 +370,7 @@ static bool g_alarm_fired = false;
 static void DrawAlarm() {
     center_x(170);
     ImGui::BeginGroup();
-    if (ImGui::Button("-##h", ImVec2(30, 30))) g_alarm_h = (g_alarm_h + 23) % 24;
+    if (ImGui::Button("-##h", ImVec2(ImGui::GetFontSize() * 1.5f, ImGui::GetFontSize() * 1.5f))) g_alarm_h = (g_alarm_h + 23) % 24;
     ImGui::SameLine();
     ImGui::Text("%02d", g_alarm_h);
     ImGui::SameLine();
@@ -640,6 +642,18 @@ void OverlayUI_Warmup() {
         }
     g_warming = false;
     g_tab = saved;
+
+    // Плюс весь печатный набор (латиница, кириллица, цифры, знаки) за кадром:
+    // иначе атлас шрифта растёт при наборе текста и глифы портятся.
+    std::string all;
+    for (int c = 0x20; c <= 0x7E; ++c) all += (char)c;
+    for (unsigned cp = 0x400; cp <= 0x45F; ++cp) {
+        char u[3] = {(char)(0xC0 | (cp >> 6)), (char)(0x80 | (cp & 0x3F)), 0};
+        all += u;
+    }
+    all += "Ёё№";
+    ImGui::GetBackgroundDrawList()->AddText(
+        ImVec2(-10000, -10000), IM_COL32_WHITE, all.c_str());
 }
 
 void DrawOverlayUI() {
@@ -682,7 +696,11 @@ void DrawOverlayUI() {
     // Контент по центру, а не прижат к левому краю.
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 14));
     ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(0, 0, 0, 0));
-    ImGui::BeginChild("##content", ImVec2(0, -86));
+    float avail_w = ImGui::GetContentRegionAvail().x;
+    float content_w = std::fmin(avail_w - 32.0f, 720.0f);
+    if (content_w < 320.0f) content_w = avail_w;
+    ImGui::Indent((avail_w - content_w) * 0.5f);
+    ImGui::BeginChild("##content", ImVec2(content_w, -86));
     switch (g_tab) {
         case 0: DrawBrowser(); break;
         case 1: DrawCalculator(); break;
@@ -695,6 +713,7 @@ void DrawOverlayUI() {
         default: break;
     }
     ImGui::EndChild();
+    ImGui::Unindent((avail_w - content_w) * 0.5f);
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();
 
