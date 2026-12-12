@@ -148,6 +148,10 @@ static void upload_texture() {
     param(0x0DE1, 0x2802 /*WRAP_S*/, 0x812F /*CLAMP_TO_EDGE*/);
     param(0x0DE1, 0x2803 /*WRAP_T*/, 0x812F);
     static int last_w = 0, last_h = 0;
+    if (std::getenv("POWN_OVERLAY_DEBUG"))
+        std::fprintf(stderr, "[pownoverlay] upload %dx%d first=%02x%02x%02x%02x new=%d\n",
+                     g_tex_w, g_tex_h, g_pixels[0], g_pixels[1], g_pixels[2],
+                     g_pixels[3], (int)(g_tex_w != last_w || g_tex_h != last_h));
     if (g_tex_w != last_w || g_tex_h != last_h) {
         last_w = g_tex_w;
         last_h = g_tex_h;
