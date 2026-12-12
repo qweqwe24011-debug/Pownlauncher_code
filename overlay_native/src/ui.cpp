@@ -447,10 +447,14 @@ bool OverlayUI_BrowserActive() { return g_tab == 0; }
 static void DrawBrowser() {
     if (!g_warming && !g_cef_init_tried) {
         g_cef_init_tried = true;
-        std::string data_dir = ".";
+        std::string data_dir;
         size_t slash = overlay().state_path.find_last_of('/');
         if (slash != std::string::npos)
             data_dir = overlay().state_path.substr(0, slash);
+        else if (const char* home = std::getenv("HOME"))
+            data_dir = std::string(home) + "/.local/share/pownlauncher";
+        else
+            data_dir = ".";
         Browser_EnsureInit(overlay().cef_dir.c_str(), data_dir.c_str());
     }
     if (std::getenv("POWN_OVERLAY_DEBUG")) {
@@ -733,7 +737,7 @@ void DrawOverlayUI() {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 14));
     ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(0, 0, 0, 0));
     float avail_w = ImGui::GetContentRegionAvail().x;
-    float content_w = std::fmin(avail_w - 32.0f, 720.0f);
+    float content_w = avail_w - 32.0f;
     if (content_w < 320.0f) content_w = avail_w;
     ImGui::Indent((avail_w - content_w) * 0.5f);
     ImGui::BeginChild("##content", ImVec2(content_w, -86));
