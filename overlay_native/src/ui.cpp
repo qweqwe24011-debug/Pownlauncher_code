@@ -8,6 +8,8 @@
 #include <ctime>
 #include <string>
 #include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include "imgui.h"
 #include "browser.h"
@@ -184,7 +186,7 @@ static void DrawCalculator() {
         ImGui::TextColored(ImVec4(0.62f, 0.8f, 0.2f, 1), "= %.10g", g_calc_value);
 
     static const char* keys[] = {"7", "8", "9", "/", "4", "5", "6", "*",
-                                 "1", "2", "3", "-", "0", ".", "=", "+"};
+                                 "1", "2", "3", "-", "0", ".", "+", "="};
     float gap = ImGui::GetStyle().ItemSpacing.x;
     float kw = (ImGui::GetContentRegionAvail().x - gap * 3) / 4.0f;
     for (int i = 0; i < 16; ++i) {
@@ -259,30 +261,62 @@ static int g_timer_min = 5;
 static float g_timer_left = 0;
 static bool g_timer_running = false;
 
+static void play_bell_sound() {
+    // Короткий WAV генерируем один раз и играем системным плеером.
+    static const char* path = "/tmp/pownlauncher_bell.wav";
+    static bool made = false;
+    if (!made) {
+        made = true;
+        FILE* f = std::fopen(path, "wb");
+        if (f) {
+            const int rate = 44100, samples = rate * 3 / 2;
+            const unsigned data = (unsigned)samples * 2;
+            auto u32 = [f](unsigned v) { std::fwrite(&v, 4, 1, f); };
+            auto u16 = [f](unsigned short v) { std::fwrite(&v, 2, 1, f); };
+            std::fwrite("RIFF", 1, 4, f); u32(36 + data);
+            std::fwrite("WAVEfmt ", 1, 8, f); u32(16); u16(1); u16(1);
+            u32(rate); u32(rate * 2); u16(2); u16(16);
+            std::fwrite("data", 1, 4, f); u32(data);
+            for (int i = 0; i < samples; ++i) {
+                double t = (double)i / rate;
+                double env = (1.0 - t / 1.5);
+                double v = std::sin(2 * M_PI * 880 * t) + 0.5 * std::sin(2 * M_PI * 1320 * t);
+                short sv = (short)(v * env * 9000);
+                std::fwrite(&sv, 2, 1, f);
+            }
+            std::fclose(f);
+        }
+    }
+    const char* players[] = {"paplay", "pw-play", "aplay", nullptr};
+    for (int i = 0; players[i]; ++i) {
+        pid_t pid = fork();
+        if (pid == 0) {
+            execlp(players[i], players[i], path, (char*)nullptr);
+            _exit(127);
+        }
+        if (pid > 0) return;
+    }
+}
+
 static void bell() {
     if (overlay().display) XBell(overlay().display, 100);
+    play_bell_sound();
 }
 
 static void DrawTimer() {
+    center_x(260);
+    ImGui::BeginGroup();
     int s_left = (int)g_timer_left;
     char buf[32];
     std::snprintf(buf, sizeof(buf), "%02d:%02d", s_left / 60, s_left % 60);
-    big_text(buf, 2.2f, IM_COL32(157, 204, 53, 255));
-
-    center_x(180);
-    ImGui::BeginGroup();
-    if (ImGui::Button("-##min", ImVec2(ImGui::GetFontSize() * 1.5f, ImGui::GetFontSize() * 1.5f))) g_timer_min = g_timer_min > 0 ? g_timer_min - 1 : 0;
+    ImGui::TextColored(ImVec4(0.62f, 0.8f, 0.2f, 1), "%s", buf);
+    if (ImGui::Button("-##min", ImVec2(30, 30))) g_timer_min = g_timer_min > 0 ? g_timer_min - 1 : 0;
     ImGui::SameLine();
     ImGui::Text("%02d", g_timer_min);
     ImGui::SameLine();
-    if (ImGui::Button("+##min", ImVec2(32, 30))) g_timer_min = g_timer_min < 999 ? g_timer_min + 1 : 999;
+    if (ImGui::Button("+##min", ImVec2(30, 30))) g_timer_min = g_timer_min < 999 ? g_timer_min + 1 : 999;
     ImGui::SameLine();
     ImGui::TextUnformatted("Минуты");
-    ImGui::EndGroup();
-
-    float bw = (ImGui::CalcTextSize("Старт").x + 32) + (ImGui::CalcTextSize("Пауза").x + 32)
-             + (ImGui::CalcTextSize("Сброс").x + 32) + 12;
-    center_x(bw);
     if (ImGui::Button("Старт")) {
         if (g_timer_left <= 0) g_timer_left = (float)g_timer_min * 60.0f;
         g_timer_running = true;
@@ -291,7 +325,9 @@ static void DrawTimer() {
     if (ImGui::Button("Пауза")) g_timer_running = false;
     ImGui::SameLine();
     if (ImGui::Button("Сброс")) { g_timer_running = false; g_timer_left = 0; }
+    ImGui::EndGroup();
 }
+
 
 
 // ----------------------------------------------------------------- секундомер
@@ -368,19 +404,15 @@ static int g_alarm_m = 30;
 static bool g_alarm_fired = false;
 
 static void DrawAlarm() {
-    center_x(170);
+    center_x(210);
     ImGui::BeginGroup();
-    if (ImGui::Button("-##h", ImVec2(ImGui::GetFontSize() * 1.5f, ImGui::GetFontSize() * 1.5f))) g_alarm_h = (g_alarm_h + 23) % 24;
+    if (ImGui::Button("-##h", ImVec2(30, 30))) g_alarm_h = (g_alarm_h + 23) % 24;
     ImGui::SameLine();
     ImGui::Text("%02d", g_alarm_h);
     ImGui::SameLine();
     if (ImGui::Button("+##h", ImVec2(30, 30))) g_alarm_h = (g_alarm_h + 1) % 24;
     ImGui::SameLine();
     ImGui::TextUnformatted("Часы");
-    ImGui::EndGroup();
-
-    center_x(170);
-    ImGui::BeginGroup();
     if (ImGui::Button("-##m", ImVec2(30, 30))) g_alarm_m = (g_alarm_m + 59) % 60;
     ImGui::SameLine();
     ImGui::Text("%02d", g_alarm_m);
@@ -388,10 +420,6 @@ static void DrawAlarm() {
     if (ImGui::Button("+##m", ImVec2(30, 30))) g_alarm_m = (g_alarm_m + 1) % 60;
     ImGui::SameLine();
     ImGui::TextUnformatted("Минуты");
-    ImGui::EndGroup();
-
-    float cw = 18 + 8 + ImGui::CalcTextSize("Включить").x;
-    center_x(cw);
     ImGui::Checkbox("Включить", &g_alarm_on);
 
     time_t t = time(nullptr);
@@ -399,13 +427,12 @@ static void DrawAlarm() {
     localtime_r(&t, &tm);
     char now_buf[48];
     std::snprintf(now_buf, sizeof(now_buf), "Сейчас %02d:%02d", tm.tm_hour, tm.tm_min);
-    center_x(ImGui::CalcTextSize(now_buf).x);
     ImGui::TextDisabled("%s", now_buf);
-    if (g_alarm_fired) {
-        center_x(ImGui::CalcTextSize("Пора!").x);
+    if (g_alarm_fired)
         ImGui::TextColored(ImVec4(1, 0.85f, 0.2f, 1), "Пора!");
-    }
+    ImGui::EndGroup();
 }
+
 
 
 // ------------------------------------------------------------- браузер (CEF)
