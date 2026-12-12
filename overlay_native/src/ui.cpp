@@ -469,6 +469,7 @@ static void DrawBrowser() {
         return;
     }
 
+    float full_w = ImGui::GetContentRegionAvail().x;  // до тулбара
     if (ImGui::Button("Назад")) Browser_Back();
     ImGui::SameLine();
     if (ImGui::Button("Вперёд")) Browser_Forward();
@@ -486,12 +487,20 @@ static void DrawBrowser() {
     if (addr_entered) Browser_Navigate(g_addr);
 
     ImVec2 avail = ImGui::GetContentRegionAvail();
-    int vw = (int)avail.x;
+    int vw = (int)full_w;
     int vh = (int)avail.y;
     if (vw < 64 || vh < 64) return;
     ImVec2 pos = ImGui::GetCursorScreenPos();
     Browser_SetViewRect((int)pos.x, (int)pos.y, vw, vh);
     Browser_Resize(vw, vh);
+    if (std::getenv("POWN_OVERLAY_DEBUG")) {
+        static int last_vw = 0, last_vh = 0;
+        if (vw != last_vw || vh != last_vh) {
+            last_vw = vw;
+            last_vh = vh;
+            std::fprintf(stderr, "[pownoverlay] browser area %dx%d\n", vw, vh);
+        }
+    }
     unsigned int tex = 0;
     int tw = 0, th = 0;
     if (Browser_GetTexture(&tex, &tw, &th)) {
