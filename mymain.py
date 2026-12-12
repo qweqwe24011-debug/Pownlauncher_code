@@ -76,55 +76,6 @@ settings = clodmain.load_settings()
 username = settings.get("username", "Player")
 ram_gb = settings.get("ram_gb", clodmain.get_recommended_ram())
 
-OVERLAY_DEFAULT_HOTKEY = "Ctrl+Shift+O"
-
-
-def _overlay_cfg() -> dict:
-    """Настройки оверлея из profile.json (с значениями по умолчанию)."""
-    cfg = settings.get("overlay")
-    if not isinstance(cfg, dict):
-        cfg = {}
-    try:
-        opacity = float(cfg.get("opacity", 0.5))
-    except (TypeError, ValueError):
-        opacity = 0.5
-    return {
-        "enabled": bool(cfg.get("enabled", True)),
-        "windowed": bool(cfg.get("windowed", True)),
-        "hotkey": str(cfg.get("hotkey") or OVERLAY_DEFAULT_HOTKEY),
-        "opacity": max(0.3, min(1.0, opacity)),
-    }
-
-
-def _force_windowed(instance: str, width: int = 0, height: int = 0) -> None:
-    """Переключить игру в оконный режим: в fullscreen оверлей её сворачивает."""
-    path = os.path.join(clodmain.custom_dir(instance), "options.txt")
-    try:
-        with open(path, "r", encoding="utf-8", errors="replace") as f:
-            lines = f.readlines()
-    except OSError:
-        return
-    changed = False
-    for i, line in enumerate(lines):
-        key, _, val = line.strip().partition(":")
-        if key == "fullscreen" and val == "true":
-            lines[i] = "fullscreen:false\n"
-            changed = True
-        elif key == "overrideWidth" and val == "0" and width:
-            lines[i] = f"overrideWidth:{width}\n"
-            changed = True
-        elif key == "overrideHeight" and val == "0" and height:
-            lines[i] = f"overrideHeight:{height}\n"
-            changed = True
-    if not changed:
-        return
-    try:
-        with open(path, "w", encoding="utf-8") as f:
-            f.writelines(lines)
-        clodmain._get_engine().logger.info(
-            f"Overlay: switched {instance} to windowed mode")
-    except OSError:
-        pass
 TOTAL_RAM = int(clodmain.get_total_ram_gb())
 
 MAX_VISIBLE_VERSIONS = 60
@@ -708,131 +659,6 @@ def open_cleanup():
 
 
 # ---------- profile ----------
-
-def open_overlay_settings():
-    """Настройки оверлея: горячая клавиша, прозрачность, включение."""
-    cfg = _overlay_cfg()
-    owin = _modal(win, "Настройки оверлея", 540, 540)
-    _header(owin, "⚙", "Настройки")
-
-    enabled_var = ctk.BooleanVar(value=cfg["enabled"])
-    ctk.CTkCheckBox(owin, text="Запускать оверлей вместе с игрой",
-                    variable=enabled_var, font=MC_FONT_SMALL,
-                    text_color=TEXT_PRIMARY, fg_color=ACCENT,
-                    hover_color=ACCENT_HOVER, checkbox_width=20, checkbox_height=20,
-                    corner_radius=0, border_width=2).pack(anchor="w", padx=28,
-                                                         pady=(0, 14))
-    windowed_var = ctk.BooleanVar(value=cfg["windowed"])
-    ctk.CTkCheckBox(owin, text="Оконный режим игры (иначе оверлей её сворачивает)",
-                    variable=windowed_var, font=MC_FONT_SMALL,
-                    text_color=TEXT_PRIMARY, fg_color=ACCENT,
-                    hover_color=ACCENT_HOVER, checkbox_width=20, checkbox_height=20,
-                    corner_radius=0, border_width=2).pack(anchor="w", padx=28,
-                                                         pady=(0, 14))
-
-    ctk.CTkLabel(owin, text="ГОРЯЧАЯ КЛАВИША", font=MC_FONT_SMALL,
-                 text_color=TEXT_MUTED).pack(anchor="w", padx=28)
-    hk_row = ctk.CTkFrame(owin, fg_color="transparent")
-    hk_row.pack(fill="x", padx=24, pady=(6, 2))
-    hk_entry = _mc_entry(hk_row, width=200, height=36, justify="center")
-    hk_entry.insert(0, cfg["hotkey"])
-    hk_entry.configure(state="readonly")
-    hk_entry.pack(side="left")
-    hk = {"v": cfg["hotkey"], "recording": False}
-
-    hint = ctk.CTkLabel(owin, text="Комбинация срабатывает поверх игры.",
-                       font=MC_FONT_SMALL, text_color=TEXT_MUTED, anchor="w")
-    hint.pack(fill="x", padx=28, pady=(2, 10))
-
-    _KEYMAP = {"space": "Space", "Return": "Enter", "Escape": "Esc", "Tab": "Tab",
-               "BackSpace": "Backspace", "Delete": "Delete", "Insert": "Insert",
-               "Home": "Home", "End": "End", "Prior": "PageUp", "Next": "PageDown",
-               "Up": "Up", "Down": "Down", "Left": "Left", "Right": "Right"}
-    _MOD_KEYS = {"Control_L", "Control_R", "Shift_L", "Shift_R", "Alt_L", "Alt_R",
-                 "Super_L", "Super_R", "Win_L", "Win_R", "Meta_L", "Meta_R"}
-
-    def stop_record():
-        hk["recording"] = False
-        owin.unbind("<KeyPress>")
-        rec_btn.configure(text="🎯 Записать")
-        hint.configure(text="Комбинация срабатывает поверх игры.",
-                       text_color=TEXT_MUTED)
-
-    def on_key(event):
-        if not hk["recording"] or event.keysym in _MOD_KEYS:
-            return
-        parts = []
-        st = event.state
-        if st & 0x4:
-            parts.append("Ctrl")
-        if st & 0x1:
-            parts.append("Shift")
-        if st & 0x8 or st & 0x20000:
-            parts.append("Alt")
-        ks = event.keysym
-        if len(ks) == 1:
-            key = ks.upper()
-        elif ks.startswith("F") and ks[1:].isdigit():
-            key = ks
-        else:
-            key = _KEYMAP.get(ks, ks)
-        parts.append(key)
-        combo = "+".join(parts)
-        hk["v"] = combo
-        hk_entry.configure(state="normal")
-        hk_entry.delete(0, "end")
-        hk_entry.insert(0, combo)
-        hk_entry.configure(state="readonly")
-        stop_record()
-        return "break"
-
-    def record():
-        if hk["recording"]:
-            stop_record()
-            return
-        hk["recording"] = True
-        rec_btn.configure(text="■ Стоп")
-        hint.configure(text="Нажмите комбинацию…", text_color=WARNING)
-        owin.focus_force()
-        owin.bind("<KeyPress>", on_key)
-
-    rec_btn = _mc_button(hk_row, text="🎯 Записать", width=130, height=36,
-                         fg_color=STONE_DARK, hover_color=STONE_LIGHT,
-                         text_color=TEXT_SECONDARY, font=MC_FONT_SMALL,
-                         command=record)
-    rec_btn.pack(side="left", padx=(8, 0))
-
-    ctk.CTkLabel(owin, text="ЗАТЕМНЕНИЕ ФОНА", font=MC_FONT_SMALL,
-                 text_color=TEXT_MUTED).pack(anchor="w", padx=28, pady=(8, 0))
-    op_val = ctk.CTkLabel(owin, text=f"{int(cfg['opacity'] * 100)}%", font=MC_FONT,
-                         text_color=TEXT_SECONDARY)
-    op_val.pack(anchor="w", padx=28)
-    op_slider = ctk.CTkSlider(owin, from_=0.15, to=1.0, number_of_steps=17,
-                             progress_color=ACCENT, button_color=ACCENT,
-                             button_hover_color=ACCENT_HOVER,
-                             command=lambda v: op_val.configure(
-                                 text=f"{int(float(v) * 100)}%"))
-    op_slider.set(cfg["opacity"])
-    op_slider.pack(fill="x", padx=24, pady=(4, 12))
-
-    ctk.CTkLabel(owin, text="Работает поверх игры в оконном/безрамочном режиме.\n"
-                           "На Linux Wayland глобальная клавиша может не работать.",
-                 font=MC_FONT_SMALL, text_color=TEXT_MUTED, justify="left",
-                 anchor="w").pack(fill="x", padx=28)
-
-    def save():
-        new = {"enabled": bool(enabled_var.get()),
-               "windowed": bool(windowed_var.get()), "hotkey": hk["v"],
-               "opacity": round(float(op_slider.get()), 2)}
-        settings["overlay"] = new
-        clodmain.save_settings({"overlay": new})
-        owin.destroy()
-
-    _mc_button(owin, text="Сохранить", command=save, width=320, height=42,
-               fg_color=ACCENT, hover_color=ACCENT_HOVER,
-               font=MC_FONT).pack(side="bottom", pady=(10, 18))
-
-
 def prof():
     prwin = _modal(win, "Профиль", 380, 600)
     h = ctk.CTkFrame(prwin, fg_color="transparent", height=60)
@@ -866,9 +692,6 @@ def prof():
     ram_slider.pack(side="left", fill="x", expand=True, padx=8)
     ctk.CTkLabel(ram_row, text=str(ram_max), font=MC_FONT_SMALL, text_color=TEXT_MUTED, width=24).pack(side="left")
 
-    _mc_button(prwin, text="⚙ Настройки", command=open_overlay_settings, width=320, height=36,
-               fg_color=STONE_DARK, hover_color=STONE_LIGHT, text_color=TEXT_SECONDARY,
-               font=MC_FONT_SMALL).pack(pady=(8, 0))
     _mc_button(prwin, text="📜 Логи и краши", command=open_logs_viewer, width=320, height=36,
                fg_color=STONE_DARK, hover_color=STONE_LIGHT, text_color=TEXT_SECONDARY,
                font=MC_FONT_SMALL).pack(pady=(8, 0))
@@ -2069,81 +1892,6 @@ def refresh_custom_list():
 
 
 # БЛОКИРОВКА ПОВТОРНОГО ЗАПУСКА + СТАТУСЫ
-overlay_process = {"popen": None}
-
-
-def _overlay_state_path() -> str:
-    return os.path.join(os.path.dirname(clodmain.LOG_PATH), "overlay_state.json")
-
-
-def _overlay_command(game_pid: int) -> list[str] | None:
-    """Команда запуска оверлея (или None, если он выключен/не установлен)."""
-    cfg = _overlay_cfg()
-    if not cfg["enabled"]:
-        return None
-    here = os.path.dirname(os.path.abspath(__file__))
-    if getattr(sys, "frozen", False):
-        base = os.path.dirname(os.path.abspath(sys.executable))
-        exe = None
-        # onefile рядом с лаунчером или onedir (PownlauncherOverlay/…)
-        for sub, fname in (("", "PownlauncherOverlay.exe"), ("", "PownlauncherOverlay"),
-                           ("overlay", "PownlauncherOverlay.exe"),
-                           ("overlay", "PownlauncherOverlay"),
-                           ("PownlauncherOverlay", "PownlauncherOverlay.exe"),
-                           ("PownlauncherOverlay", "PownlauncherOverlay")):
-            p = os.path.join(base, sub, fname) if sub else os.path.join(base, fname)
-            if os.path.isfile(p):
-                exe = p
-                break
-        if exe is None:
-            return None
-        cmd = [exe]
-    else:
-        entry = os.path.join(here, "overlay.py")
-        if not os.path.isfile(entry):
-            return None
-        cmd = [sys.executable, entry]
-    cmd += ["--game-pid", str(game_pid),
-            "--hotkey", cfg["hotkey"],
-            "--opacity", str(cfg["opacity"]),
-            "--state", _overlay_state_path()]
-    return cmd
-
-
-def _start_overlay(game_pid: int):
-    """Запустить оверлей рядом с игрой (в отдельном процессе)."""
-    _stop_overlay()
-    cmd = _overlay_command(game_pid)
-    if not cmd:
-        return None
-    kwargs = {}
-    if os.name == "nt":
-        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    # LD_PRELOAD (нативный оверлей) не должен попадать в Qt-оверлей:
-    # он перехватывает GL и ломает отрисовку QtWebEngine.
-    env = dict(os.environ)
-    env.pop("LD_PRELOAD", None)
-    try:
-        popen = subprocess.Popen(cmd, cwd=os.path.dirname(clodmain.LOG_PATH) or None,
-                                 env=env, **kwargs)
-    except Exception as e:
-        msg = f"Оверлей не запустился: {_short(str(e), 60)}"
-        win.after(0, lambda m=msg: bottom_status.configure(text=m, text_color=WARNING))
-        return None
-    overlay_process["popen"] = popen
-    return popen
-
-
-def _stop_overlay():
-    popen = overlay_process["popen"]
-    overlay_process["popen"] = None
-    if popen is not None and popen.poll() is None:
-        try:
-            popen.terminate()
-        except Exception:
-            pass
-
-
 def play_selected():
     entry = selected_entry["data"]
     if not entry:
@@ -2165,16 +1913,10 @@ def play_selected():
         win.after(0, lambda: bottom_status.configure(text="Запуск...", text_color=WARNING))
         start_time = time.time()
         try:
-            cfg = _overlay_cfg()
-            if cfg["enabled"] and cfg["windowed"]:
-                _force_windowed(entry["folder_name"],
-                                max(1024, win.winfo_screenwidth() - 120),
-                                max(640, win.winfo_screenheight() - 160))
             proc = clodmain.launch_custom(entry["folder_name"], entry["mc_version"], entry["loader"], username, ram_gb)
             running_process["popen"] = proc
             launching["active"] = False
             win.after(0, lambda: bottom_status.configure(text="Minecraft запущен", text_color=SUCCESS))
-            _start_overlay(proc.pid)
             proc.wait()
             code = proc.returncode
             elapsed = int((time.time() - start_time) / 60)
@@ -2197,7 +1939,6 @@ def play_selected():
             err_msg = str(e)
             win.after(0, lambda m=err_msg: bottom_status.configure(text=f"Ошибка: {m}", text_color=ERROR))
         finally:
-            _stop_overlay()
             running_process["popen"] = None
             launching["active"] = False
 

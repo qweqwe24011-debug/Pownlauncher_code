@@ -20,12 +20,6 @@ plauncher.log.*
 profile.json
 playtime.json
 versions_cache.json
-overlay_state.json
-overlay_browser/
-overlay.log*
-overlay_native/*.so
-overlay_native/powncef_helper
-overlay_native/src/font_regular.h
 custom/
 backups/
 java/

@@ -3,8 +3,8 @@
 Лёгкий и простой лаунчер Minecraft. Офлайн (без Microsoft-авторизации):
 введи ник и играй. Ванилла + Forge / Fabric / NeoForge / Quilt,
 готовые сборки, авто-скачивание Java, сохранение миров,
-**загрузка модов с Modrinth** в `mods/` и **оверлей поверх игры**
-(браузер, калькулятор, todo, таймер, заметки, часы, будильник).
+**загрузка модов, ресурспаков, шейдеров, датапаков, карт и сборок
+с Modrinth**.
 
 ## Запуск из исходников
 
@@ -15,8 +15,7 @@ python -m venv .venv
 ```
 
 Python ≥ 3.10. Зависимости: `customtkinter`, `pillow`,
-`minecraft-launcher-lib>=8.0`, `requests`, а для оверлея — `PySide6` и `pynput`
-(см. `requirements.txt`).
+`minecraft-launcher-lib>=8.0`, `requests` (см. `requirements.txt`).
 **Никакого автоматического `pip install` при запуске** — приложение только
 проверяет зависимости. Приложение не ходит в сеть на старте: список версий и
 манифест сборок тянутся по требованию, поверх локального кэша.
@@ -29,11 +28,7 @@ clodmain.py      ядро: LauncherEngine + EventBus (без знания про
   EventBus       download_progress / task_finished / log_message
   ConfigManager / FileSystemManager / DownloadManager / JavaManager
   InstallationManager / UpdateManager
-overlay.py       оверлей поверх игры (отдельный процесс)
-overlay_app/     виджеты оверлея: браузер, калькулятор, todo, таймер,
-                 заметки, часы, будильник, горячая клавиша
 Pownlauncher.spec  сборка PyInstaller (лаунчер)
-Overlay.spec     сборка PyInstaller (оверлей)
 make_deb.sh      .deb-пакет для Linux
 make_release.py  генерация launcher.json для автообновления
 wb/wb2.html      лендинг (не часть рантайма)
@@ -118,32 +113,10 @@ Argos Translate, если он установлен.
 пишут это в лог), лаунчер сам находит их в свежем логе и предлагает окно
 с установкой недостающих зависимостей с Modrinth одной кнопкой.
 
-## Оверлей поверх игры
-
-Отдельный процесс `overlay.py` (PySide6/Qt) запускается лаунчером вместе с игрой
-и сам закрывается, когда игра завершается. Полноэкранный полупрозрачный слой,
-компактная панель по центру с верхней плашкой вкладок — игра видна вокруг.
-Открывается/скрывается по горячей клавише (по умолчанию **Ctrl+Shift+O**,
-меняется в Профиль → **⚙ Настройки**).
-
-Виджеты: **браузер** (Chromium/QtWebEngine: вкладки, навигация, скачивание),
-**калькулятор**, **todo**, **таймер**, **заметки**, **часы**, **будильник**.
-Todo, заметки, вкладки и настройки будильника сохраняются в `overlay_state.json`,
-профиль браузера (куки, кэш) — в `overlay_browser/`.
-
-```bash
-.venv/bin/python overlay.py --show     # запустить оверлей отдельно (для теста)
-```
-
-Ограничения: оверлей виден поверх Minecraft в **оконном/безрамочном** режиме
-(эксклюзивный fullscreen не перекрыть). На Linux глобальная горячая клавиша
-и «поверх всех» работают на **X11**; на Wayland это ограничено системой.
-
 ## Данные (в корне, не в git)
 
 `custom/` версии, `backups/worlds/` бэкапы миров, `java/` JRE,
-`profile.json`, `playtime.json`, `pownlauncher.log`, кэш `versions_cache.json`,
-данные оверлея `overlay_state.json` и профиль браузера `overlay_browser/`
+`profile.json`, `playtime.json`, `pownlauncher.log`, кэш `versions_cache.json`
 (в git не коммитятся). `builds_manifest.json` — сид-кэш манифеста сборок
 (в репозитории, приложение перезаписывает его при обновлении из сети).
 
@@ -152,7 +125,6 @@ Todo, заметки, вкладки и настройки будильника 
 ```bash
 pip install pyinstaller
 pyinstaller Pownlauncher.spec
-pyinstaller Overlay.spec          # оверлей (onedir, рядом с лаунчером)
-./make_deb.sh                    # Linux .deb (лаунчер + оверлей)
+./make_deb.sh                    # Linux .deb
 python make_release.py 1.1.0 --win dist/Pownlauncher.exe --linux dist/Pownlauncher --notes "..."
 ```
