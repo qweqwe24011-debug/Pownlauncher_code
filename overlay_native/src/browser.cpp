@@ -162,20 +162,6 @@ static void upload_texture() {
         std::fprintf(stderr, "[pownoverlay] upload %dx%d first=%02x%02x%02x%02x new=%d\n",
                      g_tex_w, g_tex_h, g_pixels[0], g_pixels[1], g_pixels[2],
                      g_pixels[3], (int)(g_tex_w != last_w || g_tex_h != last_h));
-    static int uploads = 0;
-    if (++uploads == 10) {
-        FILE* f = std::fopen("/tmp/opencode/cef_upload.ppm", "wb");
-        if (f) {
-            std::fprintf(f, "P6\n%d %d\n255\n", g_tex_w, g_tex_h);
-            for (int i = 0; i < g_tex_w * g_tex_h; ++i) {
-                std::fputc(g_pixels[i * 4 + 0], f);
-                std::fputc(g_pixels[i * 4 + 1], f);
-                std::fputc(g_pixels[i * 4 + 2], f);
-            }
-            std::fclose(f);
-            std::fprintf(stderr, "[pownoverlay] dumped upload #10\n");
-        }
-    }
     // Всегда полная загрузка: частичный glTexSubImage2D давал
     // GL_INVALID_VALUE и мусор на экране (720x216 ~ 0.6 МБ на кадр - дёшево).
     last_w = g_tex_w;
@@ -183,24 +169,6 @@ static void upload_texture() {
     if (tex2d)
         tex2d(0x0DE1, 0, 0x8058 /*RGBA8*/, g_tex_w, g_tex_h, 0, 0x1908 /*RGBA*/,
               0x1401 /*UNSIGNED_BYTE*/, g_pixels.data());
-    if (uploads == 10 && std::getenv("POWN_OVERLAY_DEBUG")) {
-        auto get_error = (unsigned (*)())gl_sym("glGetError");
-        auto get_tex = (void (*)(unsigned, int, unsigned, unsigned, void*))
-            gl_sym("glGetTexImage");
-        if (get_error)
-            std::fprintf(stderr, "[pownoverlay] gl error after upload: 0x%x\n", get_error());
-        if (get_tex) {
-            static unsigned char back[1024 * 1024 * 4];
-            get_tex(0x0DE1, 0, 0x1908, 0x1401, back);
-            int nz = 0;
-            for (int i = 0; i < g_tex_w * g_tex_h * 4; ++i)
-                if (back[i]) ++nz;
-            std::fprintf(stderr,
-                         "[pownoverlay] readback first=%02x%02x%02x%02x nonzero=%d (cpu first=%02x%02x%02x%02x)\\n",
-                         back[0], back[1], back[2], back[3], nz,
-                         g_pixels[0], g_pixels[1], g_pixels[2], g_pixels[3]);
-        }
-    }
     bind(0x0DE1, 0);
     if (bind_buf && last_pbo) bind_buf(0x88E0, (unsigned)last_pbo);
 }
